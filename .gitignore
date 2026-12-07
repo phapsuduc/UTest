@@ -1,0 +1,18 @@
+# Môi trường và cache
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Dữ liệu thật (tài khoản, test case) — không bao giờ đưa lên
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.part
+# Máy và ghi chú nội bộ
+.claude/
+promo-video/
+docs/status/
+docs/TIEN_DO.md
+docs/QA_REPORT.md
+UTest.zip

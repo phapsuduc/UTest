@@ -1,0 +1,28 @@
+{
+  "module": "tinh_toan",
+  "version": 1,
+  "status": "locked",
+  "languages": ["python", "c", "cpp"],
+  "approved_by_tester": true,
+  "approved_by_dev": true,
+  "functions": [
+    {
+      "name": "tinh_tong",
+      "description": "Trả về tổng a + b",
+      "params": [
+        {"name": "a", "type": "int", "min": -1000, "max": 1000},
+        {"name": "b", "type": "int", "min": -1000, "max": 1000}
+      ],
+      "returns": {"type": "int"}
+    },
+    {
+      "name": "chia",
+      "description": "Trả về a / b; b = 0 thì báo lỗi",
+      "params": [
+        {"name": "a", "type": "double"},
+        {"name": "b", "type": "double"}
+      ],
+      "returns": {"type": "double"}
+    }
+  ]
+}

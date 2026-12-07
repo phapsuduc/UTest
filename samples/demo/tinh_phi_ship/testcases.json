@@ -1,0 +1,298 @@
+[
+  {
+    "code": "TC_SHIP_001",
+    "title": "Khách thường, nội thành, hàng nhẹ: chỉ tính cước cơ bản",
+    "requirement_id": "REQ-02",
+    "technique": "equivalence_partitioning",
+    "priority": "high",
+    "preconditions": "Hạng thuong, khối lượng và khoảng cách hợp lệ",
+    "steps": "Gọi tinh_phi_ship(1000, 20, \"thuong\")",
+    "postconditions": "Trả về 15000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      20,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 15000
+    }
+  },
+  {
+    "code": "TC_SHIP_002",
+    "title": "Biên khoảng cách 50 km vẫn thuộc mức cước 15000",
+    "requirement_id": "REQ-02",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Hạng thuong, khoảng cách đúng bằng biên trên của mức 1",
+    "steps": "Gọi tinh_phi_ship(1000, 50, \"thuong\")",
+    "postconditions": "Trả về 15000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      50,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 15000
+    }
+  },
+  {
+    "code": "TC_SHIP_003",
+    "title": "Biên khoảng cách 51 km chuyển sang mức cước 25000",
+    "requirement_id": "REQ-02",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Hạng thuong, khoảng cách vừa vượt mức 1",
+    "steps": "Gọi tinh_phi_ship(1000, 51, \"thuong\")",
+    "postconditions": "Trả về 25000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      51,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 25000
+    }
+  },
+  {
+    "code": "TC_SHIP_004",
+    "title": "Biên 2000 g và 300 km: chưa phụ phí, vẫn ở mức cước 25000",
+    "requirement_id": "REQ-03",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Hạng thuong, khối lượng đúng 2000 g, khoảng cách đúng 300 km",
+    "steps": "Gọi tinh_phi_ship(2000, 300, \"thuong\")",
+    "postconditions": "Trả về 25000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      2000,
+      300,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 25000
+    }
+  },
+  {
+    "code": "TC_SHIP_005",
+    "title": "Biên 2001 g: phần lẻ được tính tròn lên 1 nấc phụ phí",
+    "requirement_id": "REQ-03",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Hạng thuong, khối lượng vừa vượt 2000 g",
+    "steps": "Gọi tinh_phi_ship(2001, 100, \"thuong\")",
+    "postconditions": "Trả về 30000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      2001,
+      100,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 30000
+    }
+  },
+  {
+    "code": "TC_SHIP_006",
+    "title": "Giá trị lớn nhất hợp lệ: 30000 g, 2000 km, phí vượt quá uint16",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Khối lượng và khoảng cách đúng bằng max trong contract",
+    "steps": "Gọi tinh_phi_ship(30000, 2000, \"thuong\")",
+    "postconditions": "Trả về 180000 (40000 + 28 x 5000), lớn hơn 65535 nên cần uint32",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      30000,
+      2000,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 180000
+    }
+  },
+  {
+    "code": "TC_SHIP_007",
+    "title": "Bảng quyết định: hạng bạc, nội thành, giảm 10% rồi làm tròn",
+    "requirement_id": "REQ-04",
+    "technique": "decision_table",
+    "priority": "high",
+    "preconditions": "Hạng bac, khoảng cách đến 50 km",
+    "steps": "Gọi tinh_phi_ship(1000, 20, \"bac\")",
+    "postconditions": "Trả về 14000 (13500 làm tròn lên)",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      20,
+      "bac"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 14000
+    }
+  },
+  {
+    "code": "TC_SHIP_008",
+    "title": "Bảng quyết định: hạng bạc, liên tỉnh, đúng 500 phải làm tròn lên",
+    "requirement_id": "REQ-05",
+    "technique": "decision_table",
+    "priority": "high",
+    "preconditions": "Hạng bac, khoảng cách trên 50 km, số tiền sau giảm lẻ đúng 500",
+    "steps": "Gọi tinh_phi_ship(1000, 100, \"bac\")",
+    "postconditions": "Trả về 23000 (22500 làm tròn lên)",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      100,
+      "bac"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 23000
+    }
+  },
+  {
+    "code": "TC_SHIP_009",
+    "title": "Bảng quyết định: hạng vàng, nội thành, miễn cước cơ bản",
+    "requirement_id": "REQ-04",
+    "technique": "decision_table",
+    "priority": "high",
+    "preconditions": "Hạng vang, khoảng cách đến 50 km, có phụ phí khối lượng",
+    "steps": "Gọi tinh_phi_ship(4000, 30, \"vang\")",
+    "postconditions": "Trả về 8000 (chỉ phụ phí 10000, giảm 20%)",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      4000,
+      30,
+      "vang"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 8000
+    }
+  },
+  {
+    "code": "TC_SHIP_010",
+    "title": "Bảng quyết định: hạng vàng, đường xa, giảm 20% toàn bộ",
+    "requirement_id": "REQ-04",
+    "technique": "decision_table",
+    "priority": "high",
+    "preconditions": "Hạng vang, khoảng cách trên 300 km, có phụ phí khối lượng",
+    "steps": "Gọi tinh_phi_ship(4000, 400, \"vang\")",
+    "postconditions": "Trả về 40000 ((40000 + 10000) giảm 20%)",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      4000,
+      400,
+      "vang"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 40000
+    }
+  },
+  {
+    "code": "TC_SHIP_011",
+    "title": "Biên không hợp lệ: 30001 g phải báo lỗi",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Khối lượng vừa vượt max trong contract",
+    "steps": "Gọi tinh_phi_ship(30001, 100, \"thuong\")",
+    "postconditions": "Hàm báo lỗi, không trả về phí",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      30001,
+      100,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_SHIP_012",
+    "title": "Biên không hợp lệ: khối lượng 99 g phải báo lỗi",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Khối lượng dưới min trong contract",
+    "steps": "Gọi tinh_phi_ship(99, 100, \"thuong\")",
+    "postconditions": "Hàm báo lỗi, không trả về phí",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      99,
+      100,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_SHIP_013",
+    "title": "Biên không hợp lệ: khoảng cách 0 km phải báo lỗi",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Khoảng cách dưới min trong contract",
+    "steps": "Gọi tinh_phi_ship(1000, 0, \"thuong\")",
+    "postconditions": "Hàm báo lỗi, không trả về phí",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      0,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_SHIP_014",
+    "title": "Đoán lỗi: hạng thành viên không tồn tại phải báo lỗi",
+    "requirement_id": "REQ-01",
+    "technique": "error_guessing",
+    "priority": "medium",
+    "preconditions": "Chuỗi hạng không nằm trong thuong / bac / vang",
+    "steps": "Gọi tinh_phi_ship(1000, 100, \"kim_cuong\")",
+    "postconditions": "Hàm báo lỗi, không tự coi là khách thường",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      1000,
+      100,
+      "kim_cuong"
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_SHIP_015",
+    "title": "Giá trị nhỏ nhất hợp lệ: 100 g, 1 km",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "low",
+    "preconditions": "Khối lượng và khoảng cách đúng bằng min trong contract",
+    "steps": "Gọi tinh_phi_ship(100, 1, \"thuong\")",
+    "postconditions": "Trả về 15000",
+    "function": "tinh_phi_ship",
+    "inputs": [
+      100,
+      1,
+      "thuong"
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 15000
+    }
+  }
+]

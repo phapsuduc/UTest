@@ -1,0 +1,285 @@
+[
+  {
+    "code": "TC_XL_001",
+    "title": "Lớp tương đương A: điểm 9.2",
+    "requirement_id": "REQ-01",
+    "technique": "equivalence_partitioning",
+    "priority": "high",
+    "preconditions": "Điểm hợp lệ trong lớp A",
+    "steps": "Gọi xep_loai(9.2)",
+    "postconditions": "Trả về A",
+    "function": "xep_loai",
+    "inputs": [
+      9.2
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "A"
+    }
+  },
+  {
+    "code": "TC_XL_004",
+    "title": "Biên dưới lớp B: điểm 7.0",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Điểm đúng bằng ngưỡng B",
+    "steps": "Gọi xep_loai(7.0)",
+    "postconditions": "Trả về B",
+    "function": "xep_loai",
+    "inputs": [
+      7.0
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "B"
+    }
+  },
+  {
+    "code": "TC_XL_005",
+    "title": "Biên dưới lớp C: điểm 5.5",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Điểm đúng bằng ngưỡng C",
+    "steps": "Gọi xep_loai(5.5)",
+    "postconditions": "Trả về C",
+    "function": "xep_loai",
+    "inputs": [
+      5.5
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "C"
+    }
+  },
+  {
+    "code": "TC_XL_006",
+    "title": "Biên dưới lớp A: điểm 8.5 phải được A",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm đúng bằng ngưỡng A",
+    "steps": "Gọi xep_loai(8.5)",
+    "postconditions": "Trả về A",
+    "function": "xep_loai",
+    "inputs": [
+      8.5
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "A"
+    }
+  },
+  {
+    "code": "TC_XL_007",
+    "title": "Ngay dưới ngưỡng A: điểm 8.4 được B",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm thấp hơn ngưỡng A 0.1",
+    "steps": "Gọi xep_loai(8.4)",
+    "postconditions": "Trả về B",
+    "function": "xep_loai",
+    "inputs": [
+      8.4
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "B"
+    }
+  },
+  {
+    "code": "TC_XL_008",
+    "title": "Biên đậu môn: điểm 4.0 được D",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm đúng bằng ngưỡng D",
+    "steps": "Gọi xep_loai(4.0)",
+    "postconditions": "Trả về D",
+    "function": "xep_loai",
+    "inputs": [
+      4.0
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "D"
+    }
+  },
+  {
+    "code": "TC_XL_009",
+    "title": "Ngay dưới ngưỡng đậu: điểm 3.9 bị F",
+    "requirement_id": "REQ-01",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm thấp hơn ngưỡng D 0.1",
+    "steps": "Gọi xep_loai(3.9)",
+    "postconditions": "Trả về F",
+    "function": "xep_loai",
+    "inputs": [
+      3.9
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "F"
+    }
+  },
+  {
+    "code": "TC_XL_010",
+    "title": "Biên trên hợp lệ: điểm 10 được A",
+    "requirement_id": "REQ-02",
+    "technique": "boundary_value_analysis",
+    "priority": "medium",
+    "preconditions": "Điểm đúng bằng max trong contract",
+    "steps": "Gọi xep_loai(10)",
+    "postconditions": "Trả về A",
+    "function": "xep_loai",
+    "inputs": [
+      10
+    ],
+    "expected": {
+      "kind": "value",
+      "value": "A"
+    }
+  },
+  {
+    "code": "TC_XL_011",
+    "title": "Vượt biên trên: điểm 10.1 phải báo lỗi",
+    "requirement_id": "REQ-02",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm lớn hơn max trong contract",
+    "steps": "Gọi xep_loai(10.1)",
+    "postconditions": "Hàm báo lỗi, không xếp loại",
+    "function": "xep_loai",
+    "inputs": [
+      10.1
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_XL_012",
+    "title": "Dưới biên dưới: điểm -0.1 phải báo lỗi",
+    "requirement_id": "REQ-02",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "Điểm nhỏ hơn min trong contract",
+    "steps": "Gọi xep_loai(-0.1)",
+    "postconditions": "Hàm báo lỗi, không xếp loại",
+    "function": "xep_loai",
+    "inputs": [
+      -0.1
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_TK_001",
+    "title": "Điểm tổng kết với trọng số 10% - 30% - 60%",
+    "requirement_id": "REQ-03",
+    "technique": "equivalence_partitioning",
+    "priority": "high",
+    "preconditions": "Ba điểm thành phần hợp lệ",
+    "steps": "Gọi diem_tong_ket(10, 8, 7)",
+    "postconditions": "Trả về 7.6 (sai số tuyệt đối 0.00001)",
+    "function": "diem_tong_ket",
+    "inputs": [
+      10,
+      8,
+      7
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 7.6
+    },
+    "compare": {
+      "mode": "float",
+      "tolerance": 1e-05
+    }
+  },
+  {
+    "code": "TC_TK_002",
+    "title": "Điểm tổng kết giữ nguyên hai chữ số lẻ, không tự làm tròn",
+    "requirement_id": "REQ-03",
+    "technique": "error_guessing",
+    "priority": "high",
+    "preconditions": "Kết quả đúng có hai chữ số sau dấu phẩy",
+    "steps": "Gọi diem_tong_ket(7, 8, 6.75)",
+    "postconditions": "Trả về 7.15 (sai số tuyệt đối 0.00001)",
+    "function": "diem_tong_ket",
+    "inputs": [
+      7,
+      8,
+      6.75
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 7.15
+    },
+    "compare": {
+      "mode": "float",
+      "tolerance": 1e-05
+    }
+  },
+  {
+    "code": "TC_TK_003",
+    "title": "Đoán lỗi: điểm cuối kỳ âm phải báo lỗi",
+    "requirement_id": "REQ-02",
+    "technique": "error_guessing",
+    "priority": "medium",
+    "preconditions": "Một điểm thành phần nằm ngoài 0-10",
+    "steps": "Gọi diem_tong_ket(8, 7, -1)",
+    "postconditions": "Hàm báo lỗi, không tính điểm",
+    "function": "diem_tong_ket",
+    "inputs": [
+      8,
+      7,
+      -1
+    ],
+    "expected": {
+      "kind": "error"
+    }
+  },
+  {
+    "code": "TC_CT_001",
+    "title": "Cộng điểm thưởng bình thường",
+    "requirement_id": "REQ-04",
+    "technique": "equivalence_partitioning",
+    "priority": "medium",
+    "preconditions": "Tổng không vượt 100",
+    "steps": "Gọi cong_diem_thuong(60, 15)",
+    "postconditions": "Trả về 75",
+    "function": "cong_diem_thuong",
+    "inputs": [
+      60,
+      15
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 75
+    }
+  },
+  {
+    "code": "TC_CT_002",
+    "title": "Biên kiểu uint8: điểm thưởng 255 vẫn chỉ được tối đa 100",
+    "requirement_id": "REQ-04",
+    "technique": "boundary_value_analysis",
+    "priority": "high",
+    "preconditions": "diem_thuong bằng giá trị lớn nhất của uint8, tổng 355 vượt quá uint8",
+    "steps": "Gọi cong_diem_thuong(100, 255)",
+    "postconditions": "Trả về 100, không tràn số",
+    "function": "cong_diem_thuong",
+    "inputs": [
+      100,
+      255
+    ],
+    "expected": {
+      "kind": "value",
+      "value": 100
+    }
+  }
+]

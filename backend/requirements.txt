@@ -1,0 +1,6 @@
+# Server runtime. ~= keeps a fresh install on the tested minor versions.
+fastapi~=0.165
+uvicorn~=0.54
+python-multipart~=0.0.34
+pydantic~=2.14
+openpyxl~=3.1

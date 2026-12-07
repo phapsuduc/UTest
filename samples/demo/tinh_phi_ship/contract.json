@@ -1,0 +1,40 @@
+{
+  "module": "tinh_phi_ship",
+  "version": 1,
+  "languages": [
+    "python",
+    "c",
+    "cpp"
+  ],
+  "functions": [
+    {
+      "name": "tinh_phi_ship",
+      "description": "Tính phí giao hàng (VND). REQ-01: khối lượng 100-30000 g, khoảng cách 1-2000 km, hạng là thuong / bac / vang, sai thì báo lỗi. REQ-02: cước cơ bản 15000 (đến 50 km), 25000 (51-300 km), 40000 (trên 300 km). REQ-03: miễn phụ phí 2000 g đầu, mỗi 1000 g tiếp theo (tính tròn lên) thêm 5000. REQ-04: thuong không giảm; bac giảm 10%; vang giảm 20% và miễn cước cơ bản khi khoảng cách đến 50 km. REQ-05: kết quả làm tròn đến 1000, đúng 500 thì làm tròn lên.",
+      "params": [
+        {
+          "name": "khoi_luong_g",
+          "type": "uint16",
+          "min": 100,
+          "max": 30000,
+          "description": "Khối lượng kiện hàng (gram)"
+        },
+        {
+          "name": "khoang_cach_km",
+          "type": "uint16",
+          "min": 1,
+          "max": 2000,
+          "description": "Khoảng cách giao hàng (km)"
+        },
+        {
+          "name": "hang",
+          "type": "string",
+          "description": "Hạng thành viên: thuong, bac, vang"
+        }
+      ],
+      "returns": {
+        "type": "uint32",
+        "description": "Phí giao hàng (VND), bội số của 1000; có thể vượt 65535"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[
+  {"code": "TC_TINHTONG_001", "title": "Tổng 2 số dương", "requirement_id": "REQ-01",
+   "technique": "equivalence_partitioning", "priority": "high",
+   "function": "tinh_tong", "inputs": [5, 10], "expected": {"kind": "value", "value": 15}},
+  {"code": "TC_TINHTONG_002", "title": "Biên trên", "requirement_id": "REQ-01",
+   "technique": "boundary_value_analysis", "priority": "medium",
+   "function": "tinh_tong", "inputs": [1000, 1000], "expected": {"kind": "value", "value": 2000}},
+  {"code": "TC_CHIA_001", "title": "Chia số thực", "requirement_id": "REQ-02",
+   "technique": "equivalence_partitioning", "priority": "high",
+   "function": "chia", "inputs": [1, 3], "expected": {"kind": "value", "value": 0.333333},
+   "compare": {"mode": "float", "tolerance": 1e-5}},
+  {"code": "TC_CHIA_002", "title": "Chia cho 0 phải báo lỗi", "requirement_id": "REQ-02",
+   "technique": "error_guessing", "priority": "high",
+   "function": "chia", "inputs": [1, 0], "expected": {"kind": "error"}}
+]

@@ -1,0 +1,4 @@
+# Tests: backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+-r requirements.txt
+pytest~=9.2
+httpx~=0.29

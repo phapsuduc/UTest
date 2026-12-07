@@ -1,0 +1,68 @@
+{
+  "module": "xu_ly_mang",
+  "version": 1,
+  "languages": [
+    "python",
+    "c",
+    "cpp"
+  ],
+  "functions": [
+    {
+      "name": "phan_tu_nho_thu_k",
+      "description": "REQ-01: trả về phần tử nhỏ thứ k (k tính từ 1) sau khi sắp xếp tăng dần; các phần tử trùng nhau được đếm riêng. k = 0 hoặc k lớn hơn số phần tử thì báo lỗi.",
+      "params": [
+        {
+          "name": "ds",
+          "type": "int32[]",
+          "min": -1000,
+          "max": 1000,
+          "description": "Danh sách số nguyên"
+        },
+        {
+          "name": "k",
+          "type": "uint32",
+          "min": 1,
+          "description": "Thứ hạng, tính từ 1"
+        }
+      ],
+      "returns": {
+        "type": "int32",
+        "description": "Phần tử nhỏ thứ k"
+      }
+    },
+    {
+      "name": "gia_tri_lon_nhat",
+      "description": "REQ-02: trả về phần tử lớn nhất. Danh sách rỗng thì báo lỗi.",
+      "params": [
+        {
+          "name": "ds",
+          "type": "int32[]",
+          "min": -1000,
+          "max": 1000,
+          "description": "Danh sách số nguyên"
+        }
+      ],
+      "returns": {
+        "type": "int32",
+        "description": "Phần tử lớn nhất"
+      }
+    },
+    {
+      "name": "trung_binh",
+      "description": "REQ-03: trả về trung bình cộng. Danh sách rỗng thì báo lỗi.",
+      "params": [
+        {
+          "name": "ds",
+          "type": "float64[]",
+          "min": -1000000,
+          "max": 1000000,
+          "description": "Danh sách số thực"
+        }
+      ],
+      "returns": {
+        "type": "float64",
+        "description": "Trung bình cộng"
+      }
+    }
+  ]
+}

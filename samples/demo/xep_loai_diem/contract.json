@@ -1,0 +1,83 @@
+{
+  "module": "xep_loai_diem",
+  "version": 1,
+  "languages": [
+    "python",
+    "c",
+    "cpp"
+  ],
+  "functions": [
+    {
+      "name": "xep_loai",
+      "description": "Đổi điểm thang 10 sang điểm chữ. REQ-01: A từ 8.5; B từ 7.0 đến dưới 8.5; C từ 5.5 đến dưới 7.0; D từ 4.0 đến dưới 5.5; F dưới 4.0. REQ-02: điểm ngoài 0-10 thì báo lỗi.",
+      "params": [
+        {
+          "name": "diem",
+          "type": "float32",
+          "min": 0,
+          "max": 10,
+          "description": "Điểm thang 10"
+        }
+      ],
+      "returns": {
+        "type": "char",
+        "description": "A, B, C, D hoặc F"
+      }
+    },
+    {
+      "name": "diem_tong_ket",
+      "description": "Tính điểm tổng kết môn học. REQ-03: chuyên cần 10%, giữa kỳ 30%, cuối kỳ 60%, không làm tròn. REQ-02: điểm thành phần ngoài 0-10 thì báo lỗi.",
+      "params": [
+        {
+          "name": "chuyen_can",
+          "type": "float32",
+          "min": 0,
+          "max": 10,
+          "description": "Điểm chuyên cần"
+        },
+        {
+          "name": "giua_ky",
+          "type": "float32",
+          "min": 0,
+          "max": 10,
+          "description": "Điểm giữa kỳ"
+        },
+        {
+          "name": "cuoi_ky",
+          "type": "float32",
+          "min": 0,
+          "max": 10,
+          "description": "Điểm cuối kỳ"
+        }
+      ],
+      "returns": {
+        "type": "float32",
+        "description": "Điểm tổng kết (chưa làm tròn)"
+      }
+    },
+    {
+      "name": "cong_diem_thuong",
+      "description": "Cộng điểm thưởng vào điểm thang 100. REQ-04: kết quả tối đa 100, kể cả khi tổng hai số vượt quá 255.",
+      "params": [
+        {
+          "name": "diem",
+          "type": "uint8",
+          "min": 0,
+          "max": 100,
+          "description": "Điểm thang 100"
+        },
+        {
+          "name": "diem_thuong",
+          "type": "uint8",
+          "min": 0,
+          "max": 255,
+          "description": "Điểm thưởng"
+        }
+      ],
+      "returns": {
+        "type": "uint8",
+        "description": "Điểm sau khi cộng, 0-100"
+      }
+    }
+  ]
+}
