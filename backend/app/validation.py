@@ -239,6 +239,35 @@ def contract_errors(contract: Contract) -> list[str]:
             if param.type == "void":
                 errors.append(f"{where}: kiểu 'void' chỉ dùng cho kiểu trả về")
             errors.extend(_bound_errors(param, where))
+            errors.extend(_c_only_errors(param, param.type, where, contract))
+        errors.extend(_c_only_errors(function.returns, function.returns.type,
+                                     f"hàm '{function.name}', giá trị trả về", contract))
+    if len(contract.stubs) > MAX_STUBS_CHARS:
+        errors.append(f"stub dài {len(contract.stubs)} ký tự, tối đa {MAX_STUBS_CHARS}")
+    return errors
+
+
+MAX_STUBS_CHARS = 200_000
+
+
+def _c_only_errors(item: Any, type_: str, where: str, contract: Contract) -> list[str]:
+    """Out parameters and C type names (C/C++ only)."""
+    errors: list[str] = []
+    kind = canonical_type(type_)
+    if getattr(item, "direction", "in") == "out":
+        if "python" in contract.languages:
+            errors.append(f"{where}: tham số out chỉ dùng cho C/C++; bỏ 'python' khỏi ngôn ngữ "
+                          "của contract")
+        if kind not in INT_RANGES and kind not in (*FLOAT_TYPES, "bool", "char"):
+            errors.append(f"{where}: tham số out chỉ nhận kiểu số, bool hoặc char")
+    if item.c_type:
+        if kind not in INT_RANGES:
+            errors.append(f"{where}: kiểu C riêng (như enum) chỉ dùng với kiểu số nguyên")
+        elif (not _IDENTIFIER.fullmatch(item.c_type) or len(item.c_type) > MAX_NAME_LENGTH
+              or item.c_type in _C_KEYWORDS or item.c_type in _CPP_KEYWORDS
+              or item.c_type.lower().startswith(_RESERVED_PREFIX)):
+            errors.append(f"{where}: kiểu C '{item.c_type[:40]}' không hợp lệ; ghi tên kiểu, "
+                          "ví dụ lenh_t")
     return errors
 
 
@@ -374,12 +403,13 @@ def check_test_case(tc: TestCase, contract: Contract) -> tuple[list[str], list[s
                       f"'{contract.module}' (các hàm: {available})")
         return errors, warnings
 
-    if len(tc.inputs) != len(function.params):
-        signature = ", ".join(f"{p.type} {p.name}" for p in function.params)
-        errors.append(f"hàm '{function.name}({signature})' cần {len(function.params)} "
+    inputs = function.inputs()
+    if len(tc.inputs) != len(inputs):
+        signature = ", ".join(f"{p.type} {p.name}" for p in inputs)
+        errors.append(f"hàm '{function.name}({signature})' cần {len(inputs)} "
                       f"đầu vào, nhận được {len(tc.inputs)}")
     else:
-        for position, (value, param) in enumerate(zip(tc.inputs, function.params), start=1):
+        for position, (value, param) in enumerate(zip(tc.inputs, inputs), start=1):
             label = f"đầu vào {position} '{param.name}'"
             error = type_error(value, param.type)
             if error:
@@ -388,7 +418,19 @@ def check_test_case(tc: TestCase, contract: Contract) -> tuple[list[str], list[s
                 warnings.extend(_range_warnings(value, param, label))
 
     if tc.expected.kind == "value":
-        error = type_error(tc.expected.value, function.returns.type, expected=True)
-        if error:
-            errors.append(f"kết quả mong đợi: {error}")
+        errors.extend(f"kết quả mong đợi: {error}" for error in _expected_errors(tc, function))
     return errors, warnings
+
+
+def _expected_errors(tc: TestCase, function: FunctionSpec) -> list[str]:
+    outputs = function.outputs()
+    if not outputs:
+        error = type_error(tc.expected.value, function.returns.type, expected=True)
+        return [error] if error else []
+    value = tc.expected.value
+    keys = ", ".join(outputs)
+    if not isinstance(value, dict) or set(value) != set(outputs):
+        return [f"hàm có tham số out nên cần một object có đúng các khóa {keys}, "
+                f"nhận được {_show(value)}"]
+    return [f"'{key}': {error}" for key, type_ in outputs.items()
+            if (error := type_error(value[key], type_, expected=True))]

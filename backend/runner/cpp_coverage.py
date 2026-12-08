@@ -51,7 +51,7 @@ class _Outcome:
 
 def measure(runner: "build_tools.CppRunner", source_code: str, contract: Contract,
             test_cases: list[TestCase], report: RunReport,
-            time_limit_s: float) -> CoverageReport:
+            time_limit_s: float, files: dict[str, str]) -> CoverageReport:
     reason = skip_reason(report)
     if reason:
         return not_measured(reason)
@@ -66,7 +66,7 @@ def measure(runner: "build_tools.CppRunner", source_code: str, contract: Contrac
         workdir = Path(build_tools._make_workdir())
         try:
             return _measure(runner, compiler, gcov, workdir, source_code, contract,
-                            test_cases, report, time_limit_s, budget)
+                            test_cases, report, time_limit_s, budget, files)
         finally:
             build_tools._remove_tree(str(workdir))
     except CoverageError as exc:
@@ -77,7 +77,7 @@ def measure(runner: "build_tools.CppRunner", source_code: str, contract: Contrac
 
 def _measure(runner, compiler: str, gcov: str, workdir: Path, source_code: str,
              contract: Contract, test_cases: list[TestCase], report: RunReport,
-             time_limit_s: float, budget: Budget) -> CoverageReport:
+             time_limit_s: float, budget: Budget, files: dict[str, str]) -> CoverageReport:
     plan = plan_cases(test_cases, report, time_limit_s)
     cases: dict[int, codegen.Case] = {}
     invalid: dict[int, str] = {}
@@ -91,9 +91,9 @@ def _measure(runner, compiler: str, gcov: str, workdir: Path, source_code: str,
 
     env = build_tools._environment(compiler, workdir)
     builder = CoverageBuilder(_tool_name(gcov, workdir, env))
-    source_name = build_tools._source_name(contract.module) + LANGUAGE_EXT[runner.language]
+    source_name, files = build_tools.place_source(contract.module, files, runner.language)
     exe = _build(runner.language, compiler, workdir, env, source_code, source_name, contract,
-                 cases, builder)
+                 cases, builder, files)
 
     outcomes = _run_cases(exe, workdir, env, plan, invalid, budget)
 
@@ -132,7 +132,7 @@ def _measure(runner, compiler: str, gcov: str, workdir: Path, source_code: str,
 
 def _build(language: str, compiler: str, workdir: Path, env: dict[str, str], source_code: str,
            source_name: str, contract: Contract, cases: dict[int, codegen.Case],
-           builder: CoverageBuilder) -> Path:
+           builder: CoverageBuilder, files: dict[str, str]) -> Path:
     ext = LANGUAGE_EXT[language]
     header, _ = codegen.generate_header(contract, language)
     io_header, io_source = codegen.generate_io(language, "utest_" + secrets.token_hex(8))
@@ -153,6 +153,7 @@ def _build(language: str, compiler: str, workdir: Path, env: dict[str, str], sou
         codegen.HEADER_NAME: header,
         _UNIT + ext: codegen.generate_unit(contract, language, source_name),
     })
+    sources = build_tools.extra_sources(workdir, contract, files, language)
     normal = build_tools._compiler_flags(language)
     unoptimised = build_tools._compiler_flags(language, "-O0")   # for the dev code only
 
@@ -164,8 +165,12 @@ def _build(language: str, compiler: str, workdir: Path, env: dict[str, str], sou
             "utest_driver" + ext: codegen.generate_driver(language, cases),
         })
         compile_(normal, "-DUTEST_COVERAGE", "-c", "utest_driver" + ext, "utest_io" + ext)
-        compile_(normal, "utest_driver.o", "utest_io.o", f"cov/{_UNIT}.o", "--coverage",
-                 "-o", exe.name, "-lm")
+        # only the module under test is measured; the other files are built as usual
+        objects = [f"utest_obj{index}.o" for index in range(len(sources))]
+        for source, obj in zip(sources, objects):
+            compile_(normal, *build_tools.source_arguments(source, files), "-c", source, "-o", obj)
+        compile_(normal, "utest_driver.o", "utest_io.o", f"cov/{_UNIT}.o",
+                 *objects, "--coverage", "-o", exe.name, "-lm")
 
     try:
         build(_KEEP_FLAGS)
@@ -275,7 +280,7 @@ def parse_gcov(data: dict, source_name: str) -> Counts:
     lines: dict[int, int] = {}
     groups: dict[int, dict[tuple[int, int], list[int]]] = {}
     for file in data["files"]:
-        if PureWindowsPath(file["file"]).name != source_name:
+        if PureWindowsPath(file["file"]).name != PureWindowsPath(source_name).name:
             continue                                      # headers and the wrapper
         functions = {f["name"]: f for f in file.get("functions", [])}
         for entry in file.get("lines", []):

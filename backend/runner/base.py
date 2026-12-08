@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Optional
 
 from core.compare import clean_text
 from core.schema import (Contract, CoverageReport, CoverageStatus, Language, RunReport, Status,
@@ -43,15 +43,18 @@ class Runner(ABC):
 
     @abstractmethod
     def run(self, source_code: str, contract: Contract, test_cases: list[TestCase],
-            time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> RunReport:
+            time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+            files: Optional[dict[str, str]] = None) -> RunReport:
         """1. Check the source matches the contract (functions + signatures).
               Mismatch -> contract_ok=False, every result BLOCKED.
            2. Generate the test driver, build (C/C++), run each test case in its own process
               with a time limit, compare with core.compare.compare_value.
-           3. Never raise for bad user code — always return a RunReport."""
+           3. Never raise for bad user code — always return a RunReport.
+           `files`: other files of the project by name (headers, modules), C/C++ only."""
 
     def measure_coverage(self, source_code: str, contract: Contract, test_cases: list[TestCase],
                          report: RunReport,
-                         time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> CoverageReport:
+                         time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+                         files: Optional[dict[str, str]] = None) -> CoverageReport:
         """Separate pass after `run` (docs/COVERAGE_DESIGN.md §8). Never changes verdicts."""
         return CoverageReport(status=CoverageStatus.UNAVAILABLE, message="not supported")

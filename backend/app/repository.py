@@ -23,7 +23,7 @@ _APPROVAL_COLUMNS = ("tester_approver_id", "tester_approved_at",
                      "dev_approver_id", "dev_approved_at")
 
 # What tester and dev agree on. Changing any of it withdraws both approvals.
-AGREED_FIELDS = {"module", "languages", "functions"}
+AGREED_FIELDS = {"module", "languages", "functions", "stubs"}
 NO_APPROVALS = {
     "approved_by_tester": False, "approved_by_dev": False,
     "tester_approver_id": None, "tester_approved_at": None,
@@ -247,12 +247,15 @@ def _submission_data(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     data["report"] = json.loads(data["report"])
     data["summary"] = json.loads(data["summary"])
+    if "extra_files" in data:
+        data["extra_files"] = json.loads(data["extra_files"])
     return data
 
 
 def insert_submission(conn: sqlite3.Connection, contract: Contract, language: str,
                       filename: str, source_code: str, report: RunReport,
-                      user_id: Optional[int]) -> Submission:
+                      user_id: Optional[int], extra_files: Optional[dict[str, str]] = None
+                      ) -> Submission:
     values = {
         "contract_id": contract.id,
         "contract_version": contract.version,
@@ -261,6 +264,7 @@ def insert_submission(conn: sqlite3.Connection, contract: Contract, language: st
         "created_at": now(),
         "submitted_by": user_id,
         "source_code": source_code,
+        "extra_files": _dumps(extra_files or {}),
         "report": _dumps(json_safe(report.model_dump())),
         "summary": _dumps(report.summary),
     }
@@ -291,7 +295,7 @@ def latest_submissions(conn: sqlite3.Connection, contract_id: int) -> list[Submi
 
 
 def get_submission(conn: sqlite3.Connection, submission_id: int) -> SubmissionDetail:
-    row = _row_by_id(conn, f"SELECT {_SUBMISSION_COLUMNS}, source_code FROM submissions "
+    row = _row_by_id(conn, f"SELECT {_SUBMISSION_COLUMNS}, source_code, extra_files FROM submissions "
                            "WHERE id = ?", submission_id, "lần nộp")
     return SubmissionDetail.model_validate(_submission_data(row))
 

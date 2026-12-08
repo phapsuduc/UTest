@@ -314,15 +314,22 @@ def _contract_sheet(ws: Worksheet, contract: Contract) -> None:
     for function in contract.functions:
         for position, param in enumerate(function.params or [None], start=1):
             row += 1
-            values = [function.name, function.description, function.returns.type]
+            values = [function.name, function.description, _type_text(function.returns)]
             if param is None:
                 values += ["", "(không có tham số)", "", "", "", ""]
             else:
-                values += [position, param.name, param.type, _number(param.min),
+                values += [position, param.name, _type_text(param), _number(param.min),
                            _number(param.max), param.description]
             for column, value in enumerate(values, start=1):
                 _put(ws, row, column, value).border = _BORDER
     _widths(ws, [20, 32, 14, 8, 18, 12, 12, 12, 32])
+
+
+def _type_text(item) -> str:
+    """e.g. "uint32 (C: lenh_t)", "int16 (out)"."""
+    notes = [*(["out"] if getattr(item, "direction", "in") == "out" else []),
+             *([f"C: {item.c_type}"] if item.c_type else [])]
+    return f"{item.type} ({', '.join(notes)})" if notes else item.type
 
 
 def _number(value: Optional[int | float]):

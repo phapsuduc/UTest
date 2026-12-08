@@ -24,12 +24,32 @@ export async function submitView(root, [contractId], ctx) {
   const language = select(contract.languages.map((l) => [l, LANGUAGES[l] || l]), contract.languages[0], { disabled: !locked });
   const fileHint = h('span', { class: 'input-note is-warn' });
   const file = h('input', { type: 'file', disabled: !locked });
+  // headers and other modules the code includes or calls (C/C++), placed next to it
+  const extras = h('input', { type: 'file', multiple: true, accept: '.h,.hpp,.c,.cpp', disabled: !locked });
+  // a whole project folder: sub-folders are kept, so "../Base/x.h" works
+  const folder = h('input', { type: 'file', webkitdirectory: true, disabled: !locked });
+  const skippedHint = h('span', { class: 'input-note is-warn' });
   const runButton = h('button', { type: 'button', class: 'btn btn-primary', disabled: true }, '▶ Nộp & chạy test');
   const coverage = h('input', { type: 'checkbox', checked: true, disabled: !locked });
   let running = false;
 
   const extensionOf = (name) => name.slice(name.lastIndexOf('.')).toLowerCase();
+  // what of the chosen folder is sent: C/C++ files of the language, nothing in hidden folders
+  function folderFiles() {
+    const allowed = language.value === 'c' ? ['.h', '.c'] : ['.h', '.hpp', '.cpp'];
+    const sent = [];
+    const skipped = [];
+    for (const f of folder.files) {
+      const path = f.webkitRelativePath.split('/').slice(1);
+      if (allowed.includes(extensionOf(f.name)) && !path.some((p) => p.startsWith('.'))) sent.push(f);
+      else skipped.push(path.join('/'));
+    }
+    return { sent, skipped };
+  }
   function checkFile() {
+    const { skipped } = folderFiles();
+    skippedHint.textContent = skipped.length
+      ? `Bỏ qua ${skipped.length} file: ${skipped.slice(0, 20).join(', ')}${skipped.length > 20 ? '…' : ''}` : '';
     const chosen = file.files[0];
     const expected = EXTENSIONS[language.value];
     fileHint.textContent = chosen && extensionOf(chosen.name) !== expected
@@ -44,6 +64,7 @@ export async function submitView(root, [contractId], ctx) {
     checkFile();
   });
   language.addEventListener('change', checkFile);
+  folder.addEventListener('change', checkFile);
 
   runButton.addEventListener('click', async () => {
     running = true;
@@ -55,7 +76,8 @@ export async function submitView(root, [contractId], ctx) {
     await busy(runButton, errors, async () => {
       let submission;
       try {
-        submission = await api.submit(contract.id, file.files[0], language.value, coverage.checked);
+        submission = await api.submit(contract.id, file.files[0], language.value, coverage.checked,
+          language.value === 'python' ? [] : [...extras.files, ...folderFiles().sent]);
       } catch (err) {
         replace(resultBox);
         throw err;
@@ -70,6 +92,8 @@ export async function submitView(root, [contractId], ctx) {
     running = false;
     // The chosen file may have been edited on disk: the dev has to pick it again.
     file.value = '';
+    extras.value = '';
+    folder.value = '';
     checkFile();
     if (waiting.isConnected) replace(resultBox);
   });
@@ -84,7 +108,7 @@ export async function submitView(root, [contractId], ctx) {
       h('div', { class: 'card-head' },
         h('h2', null, `Kết quả lần nộp #${submission.id}`),
         h('span', { class: 'muted small' },
-          [submission.filename, LANGUAGES[submission.report?.language || submission.language], `contract v${submission.contract_version}`,
+          [submission.filename, Object.keys(submission.extra_files || {}).length ? `+ ${Object.keys(submission.extra_files).join(', ')}` : null, LANGUAGES[submission.report?.language || submission.language], `contract v${submission.contract_version}`,
             formatDate(submission.created_at), submission.submitted_by_name && `người nộp: ${submission.submitted_by_name}`]
             .filter(Boolean).join(' · ')),
         h('div', { class: 'actions' }, excelReportButton(() => submission.id, { small: true }))),
@@ -128,6 +152,12 @@ export async function submitView(root, [contractId], ctx) {
         field('Ngôn ngữ', language),
         h('div', { class: 'field' }, field('File code', file, { hint: `Ví dụ: ${contract.module}${EXTENSIONS[contract.languages[0]] || ''}` }), fileHint),
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, `${testCases.length} test case`), h('div', null, runButton))),
+      contract.languages.some((l) => l !== 'python') ? field('File nộp kèm (C/C++, không bắt buộc)', extras, {
+        hint: 'Các file .h và .c/.cpp khác mà code include hoặc gọi tới. Chọn từng file thì chúng được đặt chung một thư mục.',
+      }) : null,
+      contract.languages.some((l) => l !== 'python') ? h('div', { class: 'field' }, field('Chọn thư mục (C/C++, không bắt buộc)', folder, {
+        hint: `Giữ nguyên thư mục con (ví dụ chọn "src" có Base/ và Application/). Vẫn chọn file đang test ở "File code"; nó được đặt vào chỗ của ${contract.module}.c/.cpp trong thư mục. Mã .c/.cpp trong thư mục Base không biên dịch, dùng stub thay.`,
+      }), skippedHint) : null,
       h('label', { class: 'check' }, coverage, 'Đo độ phủ (statement + branch) — chạy thêm một lượt'),
       errors) : h('div', { class: 'stack' }, alert('info', 'Chỉ Dev được nộp code', ['Bạn vẫn xem được các lần nộp và kết quả.']), errors),
     resultBox,

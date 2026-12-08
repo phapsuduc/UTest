@@ -36,7 +36,7 @@ CASE = {"code": "TC_1", "title": "Một", "function": "tong", "inputs": [1],
 
 
 class PassingRunner:
-    def run(self, source_code, contract, test_cases, time_limit_s=2.0):
+    def run(self, source_code, contract, test_cases, time_limit_s=2.0, files=None):
         return RunReport(language="python", results=[
             Result(test_case_id=tc.id, code=tc.code, status=Status.PASS) for tc in test_cases])
 

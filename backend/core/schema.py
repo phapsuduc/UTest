@@ -73,11 +73,18 @@ class Param(BaseModel):
     min: Optional[Union[int, float]] = None
     max: Optional[Union[int, float]] = None
     description: str = ""
+    # C/C++ only. "out": the function writes the value through a pointer (`int16_t* trai`);
+    # test cases give no input for it and expect its value in the result.
+    direction: Literal["in", "out"] = "in"
+    # C/C++ only: the type name the code uses instead of the mapped one, e.g. an enum `lenh_t`.
+    # Integer types only; values in test cases stay numbers.
+    c_type: str = ""
 
 
 class Returns(BaseModel):
     type: DataType
     description: str = ""
+    c_type: str = ""          # as Param.c_type
 
 
 class FunctionSpec(BaseModel):
@@ -85,6 +92,19 @@ class FunctionSpec(BaseModel):
     description: str = ""
     params: list[Param] = Field(default_factory=list)
     returns: Returns
+
+    def inputs(self) -> list[Param]:
+        """The parameters a test case gives a value for, in order."""
+        return [p for p in self.params if p.direction == "in"]
+
+    def outputs(self) -> dict[str, str]:
+        """Result key -> type when the function has out parameters, else empty. The result is
+        then an object: "return" (unless void) and one key per out parameter."""
+        outs = {p.name: p.type for p in self.params if p.direction == "out"}
+        if not outs:
+            return {}
+        returned = {} if canonical_type(self.returns.type) == "void" else {"return": self.returns.type}
+        return {**returned, **outs}
 
 
 class ContractStatus(str, Enum):
@@ -99,6 +119,9 @@ class Contract(BaseModel):
     status: ContractStatus = ContractStatus.DRAFT
     languages: list[Language] = Field(default_factory=lambda: ["python", "c", "cpp"])
     functions: list[FunctionSpec] = Field(default_factory=list)
+    # C/C++ source the tester writes for the functions the code calls but does not own
+    # (base SW, drivers). Built and linked with every C/C++ submission.
+    stubs: str = ""
     approved_by_tester: bool = False
     approved_by_dev: bool = False
 
@@ -147,7 +170,9 @@ class TestCase(BaseModel):
     steps: str = ""
     postconditions: str = ""
     function: str                              # must exist in the contract
-    inputs: list[Any] = Field(default_factory=list)   # positional, same order as contract params
+    inputs: list[Any] = Field(default_factory=list)   # positional: the contract's "in" params
+    # expected.value: the return value, or for a function with out params an object
+    # {"return": ..., "<out param>": ...} (see FunctionSpec.outputs)
     expected: Expected = Field(default_factory=Expected)
     compare: Compare = Field(default_factory=Compare)
     needs_review: bool = False                 # set when the contract version changes

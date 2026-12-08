@@ -774,7 +774,7 @@ def test_cross_site_import_is_blocked(client):
 # ----------------------------------------------------------------------- report
 
 class FakeRunner:
-    def run(self, source_code, contract, test_cases, time_limit_s=2.0):
+    def run(self, source_code, contract, test_cases, time_limit_s=2.0, files=None):
         statuses = [Status.PASS, Status.FAIL, Status.BLOCKED, Status.NOT_RUN]
         messages = ["", "Wrong answer", "Compile error", ""]
         actuals = [15, '=HYPERLINK("x")\x1b[31m', None, None]

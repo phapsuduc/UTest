@@ -194,6 +194,38 @@ models to `core/schema.py` (§6) and the default `Runner.measure_coverage` in `r
 | excel | optional coverage % in the Excel report, after the API lands |
 | packaging | docs for login + coverage after the UI lands; `check_env` non-ASCII TEMP hint |
 
+## Round 4 (2026-12-08): embedded C/C++ projects (docs/ISSUES_XE_BLUETOOTH.md X-01..X-05)
+- **Files sent with the code** (C/C++ only): `POST /contracts/{id}/submissions` takes optional
+  `extra_files` (multipart, repeatable). `.h` (+ `.hpp` for C++) and source files of the
+  submission language; at most 50, 1 MB in total, no part starting with `utest_`.
+  - The multipart filename is a path relative to the project folder (`Base/bsw_motor.h`; `\` is
+    read as `/`). Each part: letters, digits, `_ - .`, not ending in `.`. Refused (422): `..`, empty
+    parts, absolute paths, drive letters, more than 8 parts or 150 characters, the same path twice
+    (ignoring case). Files are written at these paths, so `#include "../Base/x.h"` works.
+  - A file named `<module>.c/.cpp` (at most one) marks where the submitted `file` belongs: it is
+    built at that path, and the stored entry holds the submitted code. Without it the code is at
+    the top.
+  - Each source is compiled on its own and linked, and is checked by `cpp_guard` like the code.
+    **Sources inside a folder named `Base` (any level, any case) are not compiled** (hardware
+    code; the stubs replace it). Their headers are used as usual.
+  - Stored in `submissions.extra_files` (JSON {path: text}), returned by `GET /submissions/{id}`.
+    Python: 422.
+  - UI: "File nộp kèm" (single files) and "Chọn thư mục" (sends paths below the chosen folder;
+    skips other file types and hidden folders, and lists what it skipped).
+- **Stubs**: `Contract.stubs` (C/C++ text, part of the agreement, max 200k chars) is built as
+  `utest_stubs.c/.cpp` and linked with every C/C++ run and coverage build. Bodies for the base
+  SW / driver functions the code calls. The stubs may include project headers by name
+  (`#include "bsw_motor.h"`) whatever folder they are in. In C++ include the header, so that its
+  `extern "C"` applies to the stub.
+- **C type names**: `Param.c_type` / `Returns.c_type`, integer types only, e.g. an enum `lenh_t`
+  declared as `uint32`. The contract check uses the exact type; the driver calls a generated
+  adapter `utest_x_<name>` compiled with the code, which casts to and from the integer type.
+  Test values stay numbers.
+- **Out parameters**: `Param.direction = "out"` (C/C++, scalar number/bool/char): passed as `T*`
+  to a zeroed variable. Test case `inputs` hold the "in" params only (`FunctionSpec.inputs()`).
+  `expected.value` and `actual` are an object: `"return"` (unless void) plus one key per out
+  param (`FunctionSpec.outputs()`), compared key by key (`core.compare.compare_result`).
+
 ## Requests
 
 (Write change requests for shared files here: who, what, why.)

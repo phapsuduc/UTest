@@ -144,9 +144,13 @@ export const api = {
   updateTestCase: (tid, testCase) => request('PUT', `/testcases/${id(tid)}`, { json: testCase }),
   deleteTestCase: (tid, revision) => request('DELETE', `/testcases/${id(tid)}?revision=${Number(revision)}`),
 
-  submit(cid, file, language, coverage = false) {
+  submit(cid, file, language, coverage = false, extraFiles = []) {
     const form = new FormData();
     form.append('file', file, file.name);
+    // a file from a chosen folder keeps its path below that folder
+    for (const extra of extraFiles) {
+      form.append('extra_files', extra, extra.webkitRelativePath?.split('/').slice(1).join('/') || extra.name);
+    }
     form.append('language', language);
     form.append('coverage', coverage ? 'true' : 'false');
     return request('POST', `/contracts/${id(cid)}/submissions`, { form });

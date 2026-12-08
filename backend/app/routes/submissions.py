@@ -6,7 +6,9 @@ threadpool and the event loop stays free.
 from __future__ import annotations
 
 import logging
+import re
 import threading
+from typing import Optional
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -39,8 +41,62 @@ def _read_source(file: UploadFile) -> str:
         raise HTTPException(422, "File code phải là văn bản mã hóa UTF-8") from exc
 
 
+MAX_EXTRA_FILES = 50
+MAX_EXTRA_DEPTH = 8
+MAX_EXTRA_PATH = 150        # the work folder comes on top; Windows stops at 260
+_EXTRA_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+
+
+def _read_extra_files(files: list[UploadFile], contract: Contract,
+                      language: str, source: str) -> dict[str, str]:
+    """The other files of the project (headers, modules the code calls), by path relative to
+    the project folder. A file named like the module marks where the submitted code belongs:
+    it is stored with the submitted code, and the runner builds that at this path."""
+    if not files:
+        return {}
+    if language == "python":
+        raise HTTPException(422, "Python chỉ nộp một file; nộp kèm file chỉ dùng cho C/C++")
+    if len(files) > MAX_EXTRA_FILES:
+        raise HTTPException(422, f"Nộp kèm tối đa {MAX_EXTRA_FILES} file")
+    ext = LANGUAGE_EXT[language]
+    allowed = (".h", ".hpp", ext) if language == "cpp" else (".h", ext)
+    main = (contract.module + ext).lower()
+    main_path = None
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    total = 0
+    for file in files:
+        name = (file.filename or "").replace("\\", "/")
+        parts = name.split("/")
+        # the pattern also refuses "..", empty parts (absolute paths) and drive letters
+        if (len(parts) > MAX_EXTRA_DEPTH or len(name) > MAX_EXTRA_PATH
+                or not all(_EXTRA_NAME.fullmatch(p) and not p.endswith(".") for p in parts)
+                or not name.lower().endswith(allowed)):
+            raise HTTPException(422, f"File nộp kèm '{name[:60]}': chỉ nhận {', '.join(allowed)}, "
+                                     "tên gồm chữ không dấu, số, '_', '-', '.'; đường dẫn tương đối "
+                                     f"tối đa {MAX_EXTRA_DEPTH} cấp, {MAX_EXTRA_PATH} ký tự")
+        if any(p.lower().startswith("utest_") for p in parts):
+            raise HTTPException(422, f"File nộp kèm '{name}' trùng tên file UTest dùng")
+        if name.lower() in seen:
+            raise HTTPException(422, f"File nộp kèm '{name}' bị chọn hai lần")
+        seen.add(name.lower())
+        if parts[-1].lower() == main:
+            if main_path:
+                raise HTTPException(422, f"Có hai file trùng tên file đang test: '{main_path}' "
+                                         f"và '{name}'")
+            main_path = name
+        out[name] = _read_source(file)
+        total += len(out[name])
+        if total > MAX_SOURCE_BYTES:
+            raise HTTPException(413, f"Các file nộp kèm lớn hơn {MAX_SOURCE_BYTES} byte")
+    if main_path:
+        out[main_path] = source
+    return out
+
+
 def _execute(source: str, contract: Contract, test_cases: list[TestCase],
-             language: str) -> tuple[RunReport, list[TestCase]]:
+             language: str, files: Optional[dict[str, str]] = None
+             ) -> tuple[RunReport, list[TestCase]]:
     """Run the test cases. Ones that no longer fit the contract are reported BLOCKED
     without being handed to the runner.
 
@@ -53,7 +109,7 @@ def _execute(source: str, contract: Contract, test_cases: list[TestCase],
         errors, _ = check_test_case(tc, contract)
         if errors:
             function = contract.get_function(tc.function)
-            fits_signature = function is not None and len(tc.inputs) == len(function.params)
+            fits_signature = function is not None and len(tc.inputs) == len(function.inputs())
             prefix = "Invalid test input" if fits_signature else "Contract mismatch"
             blocked.append(TestResult(test_case_id=tc.id, code=tc.code, status=Status.BLOCKED,
                                       message=f"{prefix}: " + "; ".join(errors)))
@@ -64,7 +120,7 @@ def _execute(source: str, contract: Contract, test_cases: list[TestCase],
     executed = {tc.id for tc in runnable}
     try:
         with _RUN_SLOTS:
-            report = runner.run(source, contract, runnable)
+            report = runner.run(source, contract, runnable, files=files or None)
     except NotImplementedError as exc:
         log.warning("runner for %s is not available: %s", language, exc)
         raise HTTPException(501, f"Chưa có bộ chạy cho ngôn ngữ '{language}'") from exc
@@ -94,12 +150,14 @@ def _record_snapshots(report: RunReport, test_cases: list[TestCase]) -> None:
 
 
 def _measure_coverage(submission_id: int, source: str, contract: Contract,
-                      test_cases: list[TestCase], report: RunReport, language: str) -> None:
+                      test_cases: list[TestCase], report: RunReport, language: str,
+                      files: Optional[dict[str, str]] = None) -> None:
     """The optional second pass. The submission is already stored, and nothing that goes
     wrong here may turn the request into a failure."""
     try:
         with _RUN_SLOTS:
-            coverage = load_runner(language).measure_coverage(source, contract, test_cases, report)
+            coverage = load_runner(language).measure_coverage(source, contract, test_cases, report,
+                                                              files=files or None)
         with connect(write=True) as conn:
             repo.save_coverage(conn, submission_id, coverage)
     except Exception as exc:
@@ -132,6 +190,7 @@ def _record_not_measured(submission_id: int, report: RunReport) -> None:
 def create_submission(contract_id: int, file: UploadFile = File(...),
                       language: Language = Form(...),
                       coverage: bool = Form(False),
+                      extra_files: list[UploadFile] = File(default=[]),
                       user: User = Depends(require("dev"))):
     with connect() as conn:
         contract = repo.get_contract(conn, contract_id)
@@ -144,18 +203,19 @@ def create_submission(contract_id: int, file: UploadFile = File(...),
                                  f"({', '.join(contract.languages)})")
 
     source = _read_source(file)
+    extras = _read_extra_files(extra_files, contract, language, source)
     # Keep only the base name, whatever path style the client sent.
     filename = PurePosixPath((file.filename or "").replace("\\", "/")).name
     filename = filename or contract.module + LANGUAGE_EXT[language]
 
-    report, executed = _execute(source, contract, test_cases, language)  # no DB lock held
+    report, executed = _execute(source, contract, test_cases, language, extras)  # no DB lock
 
     with connect(write=True) as conn:
         saved = repo.insert_submission(conn, contract, language, filename, source, report,
-                                       user_id=user.id)
+                                       user_id=user.id, extra_files=extras)
     if coverage:
         if report.compile_ok and report.contract_ok:
-            _measure_coverage(saved.id, source, contract, executed, report, language)
+            _measure_coverage(saved.id, source, contract, executed, report, language, extras)
         else:
             _record_not_measured(saved.id, report)
     return Submission(**saved.model_dump(exclude={"source_code"}))

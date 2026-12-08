@@ -20,6 +20,7 @@ function functionChanges(lines, before, after) {
   diff(lines, `${where} — mô tả`, before.description, after.description);
   diff(lines, `${where} — kiểu trả về`, before.returns.type, after.returns.type);
   diff(lines, `${where} — mô tả giá trị trả về`, before.returns.description, after.returns.description);
+  diff(lines, `${where} — kiểu C của giá trị trả về`, before.returns.c_type, after.returns.c_type);
   const old = byName(before.params);
   const now = byName(after.params);
   for (const name of old.keys()) if (!now.has(name)) lines.push(`${where}: xóa tham số ${name}`);
@@ -34,6 +35,8 @@ function functionChanges(lines, before, after) {
     diff(lines, `${label} — min`, boundText(was.type, was.min), boundText(p.type, p.min));
     diff(lines, `${label} — max`, boundText(was.type, was.max), boundText(p.type, p.max));
     diff(lines, `${label} — mô tả`, was.description, p.description);
+    diff(lines, `${label} — chiều`, was.direction || 'in', p.direction || 'in');
+    diff(lines, `${label} — kiểu C`, was.c_type, p.c_type);
   }
   const order = (map, other) => [...map.keys()].filter((n) => other.has(n)).join(', ');
   diff(lines, `${where} — thứ tự tham số`, order(old, now), order(now, old));
@@ -45,6 +48,7 @@ export function contractChanges(before, after) {
   diff(lines, 'Tên module', before.module, after.module);
   const languages = (c) => Object.keys(LANGUAGES).filter((l) => c.languages.includes(l)).map((l) => LANGUAGES[l]).join(', ');
   diff(lines, 'Ngôn ngữ', languages(before), languages(after));
+  if ((before.stubs || '') !== (after.stubs || '')) lines.push('Stub C/C++ đã thay đổi');
   const old = byName(before.functions);
   const now = byName(after.functions);
   for (const name of old.keys()) if (!now.has(name)) lines.push(`Xóa hàm ${name}`);

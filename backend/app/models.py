@@ -119,6 +119,7 @@ class Submission(BaseModel):
 
 class SubmissionDetail(Submission):
     source_code: Optional[str] = None
+    extra_files: dict[str, str] = Field(default_factory=dict)   # headers, other modules
 
 
 class BoundaryValues(BaseModel):

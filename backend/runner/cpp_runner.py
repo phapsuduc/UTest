@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from core.compare import compare_value, is_float_type, json_safe, to_float32
-from core.schema import (LANGUAGE_EXT, Contract, CoverageReport, RunReport, Status, TestCase,
+from core.compare import compare_result, json_safe, to_float32
+from core.schema import (LANGUAGE_EXT, Contract, CoverageReport, FunctionSpec, RunReport, Status, TestCase,
                          TestResult, canonical_type)
 from runner import cpp_codegen as codegen
 from runner import cpp_guard
@@ -57,7 +57,8 @@ class CppRunner(Runner):
         return codegen.generate_skeleton(contract, self.language)
 
     def run(self, source_code: str, contract: Contract, test_cases: list[TestCase],
-            time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> RunReport:
+            time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+            files: Optional[dict[str, str]] = None) -> RunReport:
         report = RunReport(language=self.language)
 
         problems = codegen.contract_problems(contract, self.language)
@@ -76,7 +77,7 @@ class CppRunner(Runner):
                                   test_cases)
         try:
             return self._build_and_run(Path(workdir), compiler, report, source_code, contract,
-                                       test_cases, time_limit_s)
+                                       test_cases, time_limit_s, files or {})
         except OSError as exc:      # disk or compiler problem, not something the dev code did
             return compile_error(report, f"UTest không biên dịch được code: {exc}", test_cases)
         finally:
@@ -84,18 +85,19 @@ class CppRunner(Runner):
 
     def measure_coverage(self, source_code: str, contract: Contract, test_cases: list[TestCase],
                          report: RunReport,
-                         time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> CoverageReport:
+                         time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+                         files: Optional[dict[str, str]] = None) -> CoverageReport:
         from runner import cpp_coverage          # it builds on this module
         return cpp_coverage.measure(self, source_code, contract, test_cases, report,
-                                    time_limit_s)
+                                    time_limit_s, files or {})
 
     # ----------------------------------------------------------------------------- build
 
     def _build_and_run(self, workdir: Path, compiler: str, report: RunReport, source_code: str,
                        contract: Contract, test_cases: list[TestCase],
-                       time_limit_s: float) -> RunReport:
+                       time_limit_s: float, files: dict[str, str]) -> RunReport:
         ext = LANGUAGE_EXT[self.language]
-        source_name = _source_name(contract.module) + ext
+        source_name, files = place_source(contract.module, files, self.language)
         header, line_map = codegen.generate_header(contract, self.language)
 
         cases: dict[int, codegen.Case] = {}
@@ -127,11 +129,23 @@ class CppRunner(Runner):
             codegen.HEADER_NAME: header,
             "utest_unit" + ext: codegen.generate_unit(contract, self.language, source_name),
         })
+        sources = extra_sources(workdir, contract, files, self.language)
         unit = compile_("-c", "utest_unit" + ext, "-o", "utest_unit.o")
         output = _build_output(unit)
         if unit.timed_out or unit.returncode != 0:
             return failed(unit, output)
-        problems = self._forbidden(workdir, compiler, env)
+        skipped = [name for name in files if name.endswith(ext) and _in_base(name)]
+        if skipped:
+            output = _truncate("Tầng Base không biên dịch (stub của contract thay thế): "
+                               f"{', '.join(skipped)}\n{output}")
+        objects = ["utest_unit.o"]
+        for index, source in enumerate(sources):
+            objects.append(f"utest_obj{index}.o")
+            build = compile_(*source_arguments(source, files), "-c", source, "-o", objects[-1])
+            output = _truncate(output + _build_output(build))
+            if build.timed_out or build.returncode != 0:
+                return compile_error(report, output, test_cases)
+        problems = [p for obj in objects for p in self._forbidden(workdir, compiler, env, obj)]
         if problems:
             return _forbidden_code(report, problems, test_cases)
 
@@ -143,7 +157,7 @@ class CppRunner(Runner):
             "utest_io" + ext: io_source,
             "utest_driver" + ext: codegen.generate_driver(self.language, cases),
         })
-        link = compile_("utest_driver" + ext, "utest_io" + ext, "utest_unit.o",
+        link = compile_("utest_driver" + ext, "utest_io" + ext, *objects,
                         "-o", exe.name, "-lm")
         output = _truncate(output + _build_output(link))
         if link.timed_out or link.returncode != 0:
@@ -176,7 +190,7 @@ class CppRunner(Runner):
                     message=f"Runtime error: cannot start the test program: {exc}"))
                 continue
             report.results.append(_judge(tc, proc, f"@@UTEST_{nonce}@@".encode(),
-                                         cases[index][0].returns.type))
+                                         cases[index][0]))
         return report
 
     def _prepare_case(self, contract: Contract, tc: TestCase) -> codegen.Case:
@@ -184,13 +198,21 @@ class CppRunner(Runner):
         if function is None:
             raise codegen.InvalidInput(
                 f"Contract mismatch: hàm '{tc.function}' không có trong contract")
-        if len(tc.inputs) != len(function.params):
+        inputs = function.inputs()
+        if len(tc.inputs) != len(inputs):
             raise codegen.InvalidInput(
-                f"Invalid test input: hàm {function.name} cần {len(function.params)} đầu vào, "
+                f"Invalid test input: hàm {function.name} cần {len(inputs)} đầu vào, "
                 f"nhận {len(tc.inputs)}")
         declarations: list[str] = []
         args: list[str] = []
-        for index, (value, param) in enumerate(zip(tc.inputs, function.params)):
+        values = iter(tc.inputs)
+        for index, param in enumerate(function.params):
+            if param.direction == "out":     # a zeroed variable the function writes into
+                declarations.append(f"{codegen.type_name(param.type, self.language)} "
+                                    f"utest_o{index} = 0;")
+                args.append(f"&utest_o{index}")
+                continue
+            value = next(values)
             try:
                 lines, passed = codegen.declare(index, value, param.type, self.language)
             except codegen.InvalidInput as exc:
@@ -200,13 +222,14 @@ class CppRunner(Runner):
             args += passed
         return function, declarations, args
 
-    def _forbidden(self, workdir: Path, compiler: str, env: dict[str, str]) -> list[str]:
-        """What the compiled dev code (utest_unit.o) uses that is not allowed (cpp_guard).
+    def _forbidden(self, workdir: Path, compiler: str, env: dict[str, str],
+                   obj: str = "utest_unit.o") -> list[str]:
+        """What compiled dev code uses that is not allowed (cpp_guard).
         Raises OSError when it cannot be checked: unchecked code is not run."""
         outputs = []
         for tool, options in (("objdump", ["-h"]), ("nm", ["-g", "--defined-only"])):
             program = Path(compiler).with_name(tool + (".exe" if os.name == "nt" else ""))
-            proc = run_limited([str(program), *options, "utest_unit.o"], workdir,
+            proc = run_limited([str(program), *options, obj], workdir,
                                COMPILE_TIMEOUT_S, env, BUILD_LIMITS)
             if proc.timed_out or proc.returncode != 0:
                 raise OSError(f"{tool} không kiểm tra được file đã biên dịch")
@@ -297,7 +320,7 @@ class CppRunner(Runner):
 
 # ------------------------------------------------------------------------------ results
 
-def _judge(tc: TestCase, proc: ProcessResult, marker: bytes, return_type: str) -> TestResult:
+def _judge(tc: TestCase, proc: ProcessResult, marker: bytes, function: FunctionSpec) -> TestResult:
     def verdict(status: Status, actual: Any = None, message: str = "") -> TestResult:
         return result(tc, status, actual=actual, message=message, time_ms=round(proc.time_ms, 2))
 
@@ -339,14 +362,22 @@ def _judge(tc: TestCase, proc: ProcessResult, marker: bytes, return_type: str) -
 
     value, expected = payload.get("value"), tc.expected.value
     shown = value
-    if canonical_type(return_type) in ("float32", "float32[]"):
+    outputs = function.outputs()
+    if outputs and isinstance(value, dict) and isinstance(expected, dict):
+        value, expected, shown = dict(value), dict(expected), dict(value)
+        for key, type_ in outputs.items():
+            if canonical_type(type_) == "float32" and key in value:
+                value[key] = to_float32(value[key])
+                expected[key] = to_float32(expected.get(key))
+                shown[key] = _shown_float32(shown[key], value[key])
+    elif canonical_type(function.returns.type) in ("float32", "float32[]"):
         # the returned value IS a float32, so the expected value is rounded to one as well
         value, expected = to_float32(value), to_float32(expected)
         shown = _shown_float32(shown, value)
     shown = json_safe(shown)
     if expects_error:
         return verdict(Status.FAIL, actual=shown, message="Expected error but returned normally")
-    if compare_value(value, expected, tc.compare, is_float_type(return_type)):
+    if compare_result(value, expected, tc.compare, function):
         return verdict(Status.PASS, actual=shown)
     return verdict(Status.FAIL, actual=shown, message="Wrong answer")
 
@@ -460,14 +491,58 @@ def _truncate(text: str) -> str:
     return text
 
 
+STUBS_NAME = "utest_stubs"
+
+
+def place_source(module: str, files: dict[str, str],
+                 language: str) -> tuple[str, dict[str, str]]:
+    """Where the submitted code goes, and the other files. A project file named like the module
+    gives the path, so that the code's relative includes ("../Base/x.h") resolve."""
+    ext = LANGUAGE_EXT[language]
+    for name in files:
+        if name.rsplit("/", 1)[-1].lower() == (module + ext).lower():
+            return name, {other: text for other, text in files.items() if other != name}
+    return _source_name(module) + ext, files
+
+
+def _in_base(name: str) -> bool:
+    """In a folder called Base: hardware code, which does not build on a PC."""
+    return "base" in name.lower().split("/")[:-1]
+
+
+def source_arguments(source: str, files: dict[str, str]) -> list[str]:
+    """Extra compiler arguments for one source: the stubs are written by the tester, who does
+    not know the folders, so they may include project headers by name."""
+    if not source.startswith(STUBS_NAME):
+        return []
+    folders = sorted({name.rsplit("/", 1)[0] for name in files if "/" in name})
+    return [argument for folder in folders for argument in ("-iquote", folder)]
+
+
+def extra_sources(workdir: Path, contract: Contract, files: dict[str, str],
+                  language: str) -> list[str]:
+    """Write the files sent with the dev code (headers, other modules) at their paths and the
+    contract's stubs at the top; return the ones to compile, each on its own as in a real
+    project. Sources under a Base folder are not compiled."""
+    ext = LANGUAGE_EXT[language]
+    written = dict(files)
+    if contract.stubs.strip():
+        written[STUBS_NAME + ext] = contract.stubs
+    _write_files(workdir, written)
+    return [name for name in written if name.endswith(ext) and not _in_base(name)]
+
+
 def _write_files(workdir: Path, files: dict[str, str]) -> None:
     for name, text in files.items():
+        (workdir / name).parent.mkdir(parents=True, exist_ok=True)
         (workdir / name).write_bytes(text.encode("utf-8", errors="replace"))
 
 
 def _remove_all_but(workdir: Path, keep: Path) -> None:
     for path in workdir.iterdir():
-        if path != keep and path.is_file():
+        if path.is_dir() and path.name != "cov":    # project folders; "cov" holds gcov's notes
+            shutil.rmtree(path, ignore_errors=True)
+        elif path != keep and path.is_file():
             try:
                 path.unlink()
             except OSError:         # the whole folder is removed after the run anyway

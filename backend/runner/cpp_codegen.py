@@ -81,6 +81,14 @@ def function_problems(f: FunctionSpec, language: str) -> list[str]:
         elif _is_c_array(p.type, language) and f"{p.name}_len" in names:
             problems.append(f"tham số '{p.name}_len' trùng với tham số độ dài mà C sinh ra cho "
                             f"mảng '{p.name}' (hàm {f.name})")
+        elif p.direction == "out" and data_type not in _SCALAR_C_TYPES:
+            problems.append(f"tham số out chỉ nhận kiểu số, bool hoặc char ({f.name}: tham số "
+                            f"{p.name})")
+    for item, what in [*((p, f"tham số {p.name}") for p in f.params), (f.returns, "giá trị trả về")]:
+        if item.c_type and (canonical_type(item.type) not in INT_RANGES
+                            or not _valid_identifier(item.c_type, language)
+                            or item.c_type.startswith("utest_")):
+            problems.append(f"kiểu C '{item.c_type}' không dùng được ({f.name}: {what})")
     if canonical_type(f.returns.type) not in types:
         reason = "; hàm C không trả về được mảng" if element_type(f.returns.type) else ""
         problems.append(f"{_label(language)} không hỗ trợ kiểu {f.returns.type} "
@@ -125,8 +133,9 @@ def _param_names(f: FunctionSpec, language: str) -> list[str]:
     return names
 
 
-def _parameters(f: FunctionSpec, language: str) -> list[tuple[str, str]]:
-    """The (type, name) list of the real function; a C array becomes two parameters."""
+def _parameters(f: FunctionSpec, language: str, exact: bool = True) -> list[tuple[str, str]]:
+    """The (type, name) list of the real function; a C array becomes two parameters and an out
+    parameter a pointer. `exact=False` uses the mapped types instead of the C type names."""
     names = _param_names(f, language)
     used = set(names)
     result = []
@@ -136,8 +145,23 @@ def _parameters(f: FunctionSpec, language: str) -> list[tuple[str, str]]:
             result.append((f"const {element}*", name))
             result.append((_C_LENGTH_TYPE, _unique_name(f"{name}_len", used, language)))
         else:
-            result.append((type_name(p.type, language), name))
+            base = (p.c_type if exact else "") or type_name(p.type, language)
+            result.append((base + ("*" if p.direction == "out" else ""), name))
     return result
+
+
+def _return_type(f: FunctionSpec, language: str, exact: bool = True) -> str:
+    return (f.returns.c_type if exact else "") or type_name(f.returns.type, language)
+
+
+def _adapted(f: FunctionSpec) -> bool:
+    """The code uses its own type names (e.g. an enum) that the driver cannot see: the driver
+    calls an adapter compiled with the code, which converts to and from plain integers."""
+    return bool(f.returns.c_type) or any(p.c_type for p in f.params)
+
+
+def callee(f: FunctionSpec) -> str:
+    return f"utest_x_{f.name}" if _adapted(f) else f.name
 
 
 def _empty_list(language: str) -> str:
@@ -147,16 +171,44 @@ def _empty_list(language: str) -> str:
 def signature(f: FunctionSpec, language: str) -> str:
     """e.g. `double chia(double a, double b)`"""
     params = ", ".join(f"{t} {n}" for t, n in _parameters(f, language))
-    return f"{type_name(f.returns.type, language)} {f.name}({params or _empty_list(language)})"
+    return f"{_return_type(f, language)} {f.name}({params or _empty_list(language)})"
 
 
-def _parameter_types(f: FunctionSpec, language: str) -> str:
-    return ", ".join(t for t, _ in _parameters(f, language)) or _empty_list(language)
+def _parameter_types(f: FunctionSpec, language: str, exact: bool = True) -> str:
+    return ", ".join(t for t, _ in _parameters(f, language, exact)) or _empty_list(language)
 
 
-def _prototype(f: FunctionSpec, language: str) -> str:
+def _prototype(f: FunctionSpec, language: str, exact: bool = True) -> str:
     # no parameter names: they could collide with macros defined by the code under test
-    return f"{type_name(f.returns.type, language)} {f.name}({_parameter_types(f, language)});"
+    name = f.name if exact else callee(f)
+    return (f"{_return_type(f, language, exact)} {name}"
+            f"({_parameter_types(f, language, exact)});")
+
+
+def _adapter(f: FunctionSpec, language: str) -> list[str]:
+    """Definition of the adapter: plain types outside, the code's own types inside."""
+    plain = _parameters(f, language, exact=False)
+    exact = _parameters(f, language)
+    params = ", ".join(f"{t} utest_p{i}" for i, (t, _) in enumerate(plain))
+    body, args, after = [], [], []
+    for i, ((plain_type, _), (exact_type, _)) in enumerate(zip(plain, exact)):
+        if plain_type == exact_type:
+            args.append(f"utest_p{i}")
+        elif exact_type.endswith("*"):              # out parameter of the code's own type
+            body.append(f"{exact_type[:-1]} utest_t{i} = ({exact_type[:-1]})0;")
+            args.append(f"&utest_t{i}")
+            after.append(f"*utest_p{i} = ({plain_type[:-1]})utest_t{i};")
+        else:
+            args.append(f"({exact_type})utest_p{i}")
+    call = f"{f.name}({', '.join(args)})"
+    plain_return = _return_type(f, language, exact=False)
+    if plain_return == "void":
+        body += [f"{call};", *after]
+    else:
+        body += [f"{_return_type(f, language)} utest_r = {call};", *after,
+                 f"return ({plain_return})utest_r;"]
+    return [f"{plain_return} {callee(f)}({params or _empty_list(language)}) {{",
+            *["    " + line for line in body], "}"]
 
 
 def _std_includes(language: str) -> list[str]:
@@ -169,9 +221,19 @@ def generate_header(contract: Contract, language: str) -> tuple[str, dict[int, s
     """Return (header text, {line number: function name}) so compiler errors can be traced."""
     lines = ["#pragma once", *_std_includes(language), ""]
     line_map: dict[int, str] = {}
+    adapters: list[str] = []
     for f in contract.functions:
-        lines.append(_prototype(f, language))
-        line_map[len(lines)] = f.name
+        if _adapted(f):
+            # only the file holding the code knows its type names
+            lines += ["#ifdef UTEST_UNIT", _prototype(f, language)]
+            line_map[len(lines)] = f.name
+            lines += ["#endif", _prototype(f, language, exact=False)]
+            adapters += _adapter(f, language)
+        else:
+            lines.append(_prototype(f, language))
+            line_map[len(lines)] = f.name
+    if adapters:
+        lines += ["#ifdef UTEST_UNIT", *adapters, "#endif"]
     return "\n".join(lines) + "\n", line_map
 
 
@@ -187,12 +249,13 @@ def generate_unit(contract: Contract, language: str, source_name: str,
         f'#include "{source_name}"',
     ]
     if check_contract:
+        lines.append("#define UTEST_UNIT 1")
         lines.append(f'#include "{HEADER_NAME}"')
         if language == "cpp" and contract.functions:
             # taking the address forces `inline` definitions to be emitted for the driver
             lines.append("void* utest_keep[] = {")
             for f in contract.functions:
-                pointer = (f"{type_name(f.returns.type, language)} (*)"
+                pointer = (f"{_return_type(f, language)} (*)"
                            f"({_parameter_types(f, language)})")
                 lines.append(f"    reinterpret_cast<void*>(static_cast<{pointer}>(&::{f.name})),")
             lines.append("};")
@@ -561,11 +624,26 @@ def _put_function(data_type: str, language: str) -> str:
 
 def _case_function(language: str, index: int, case: Case) -> str:
     f, declarations, args = case
-    callee = f.name if language == "c" else f"::{f.name}"   # :: avoids lookup into std
-    call = f"{callee}({', '.join(args)})"
+    name = callee(f) if language == "c" else f"::{callee(f)}"   # :: avoids lookup into std
+    call = f"{name}({', '.join(args)})"
 
     ret = canonical_type(f.returns.type)
-    if ret == "void":
+    outputs = f.outputs()
+    if outputs:
+        body = [f"{type_name(ret, language)} utest_r = {call};" if ret != "void" else f"{call};",
+                "utest_begin_ok();", 'utest_put_raw("{");']
+        sources = {"return": "utest_r", **{p.name: f"utest_o{i}" for i, p in enumerate(f.params)
+                                           if p.direction == "out"}}
+        for position, (key, type_) in enumerate(outputs.items()):
+            comma = "," if position else ""
+            body.append(f'utest_put_raw("{comma}\\"{key}\\":");')
+            element = element_type(canonical_type(type_))
+            if element:
+                body.append(f"utest_put_vector({sources[key]}, {_put_function(element, language)});")
+            else:
+                body.append(f"{_put_function(canonical_type(type_), language)}({sources[key]});")
+        body += ['utest_put_raw("}");', "utest_end();"]
+    elif ret == "void":
         body = [f"{call};", "utest_begin_ok();", 'utest_put_raw("null");', "utest_end();"]
     else:
         element = element_type(ret)

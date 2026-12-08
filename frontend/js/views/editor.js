@@ -15,11 +15,11 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 let notice = null;
 
 // Form values for a function / parameter the user has just added.
-const blankParam = () => ({ name: '', type: 'int32', min: '', max: '', description: '' });
-const blankFunction = () => ({ name: '', description: '', params: [blankParam()], returns: { type: 'int32', description: '' } });
+const blankParam = () => ({ name: '', type: 'int32', min: '', max: '', description: '', direction: 'in', c_type: '' });
+const blankFunction = () => ({ name: '', description: '', params: [blankParam()], returns: { type: 'int32', description: '', c_type: '' } });
 const emptyContract = () => ({
   id: null, module: '', version: 1, status: 'draft', languages: Object.keys(LANGUAGES),
-  functions: [blankFunction()], approved_by_tester: false, approved_by_dev: false,
+  functions: [blankFunction()], stubs: '', approved_by_tester: false, approved_by_dev: false,
 });
 
 // Editable copy of the agreed content; min/max stay as typed text until saving.
@@ -32,10 +32,11 @@ function toForm(contract) {
       description: f.description || '',
       params: (f.params || []).map((p) => ({
         name: p.name, type: p.type, min: boundText(p.type, p.min), max: boundText(p.type, p.max),
-        description: p.description || '',
+        description: p.description || '', direction: p.direction || 'in', c_type: p.c_type || '',
       })),
-      returns: { type: f.returns.type, description: f.returns.description || '' },
+      returns: { type: f.returns.type, description: f.returns.description || '', c_type: f.returns.c_type || '' },
     })),
+    stubs: contract.stubs || '',
   };
 }
 
@@ -47,10 +48,12 @@ function toPayload(form, contract) {
     status: 'draft',
     module: form.module.trim(),
     languages: form.languages,
+    stubs: form.stubs,
     functions: form.functions.map((f) => ({
       ...f,
       name: f.name.trim(),
-      params: f.params.map((p) => ({ ...p, name: p.name.trim(), min: boundValue(p.min), max: boundValue(p.max) })),
+      params: f.params.map((p) => ({ ...p, name: p.name.trim(), c_type: p.c_type.trim(), min: boundValue(p.min), max: boundValue(p.max) })),
+      returns: { ...f.returns, c_type: f.returns.c_type.trim() },
     })),
     // The content changed, so earlier approvals no longer apply.
     approved_by_tester: false,
@@ -355,10 +358,19 @@ export async function contractEditorView(root, [idParam], ctx) {
       },
     });
     refreshRow();
+    // C/C++ only: a value the function writes through a pointer, and the code's own type name
+    const cOnly = form.languages.some((l) => l !== 'python') ? h('div', { class: 'c-extra' },
+      h('select', {
+        disabled: readOnly, 'aria-label': label('Chiều'),
+        title: 'out: hàm ghi kết quả qua con trỏ (ví dụ int16_t* trai). Test case không nhập giá trị này mà ghi nó trong expected.',
+        onchange: (e) => { param.direction = e.target.value; changed(); },
+      }, [['in', 'vào'], ['out', 'out (con trỏ)']].map(([v, t]) => h('option', { value: v, selected: param.direction === v }, t))),
+      textInput(param, 'c_type', { class: 'mono', placeholder: 'kiểu C (enum)', 'aria-label': label('Kiểu C riêng'),
+        title: 'Tên kiểu trong code nếu khác kiểu số nguyên chuẩn, ví dụ enum lenh_t. Test case vẫn nhập số.' })) : null;
     return h('tr', null,
       h('td', { class: 'muted' }, index + 1),
       h('td', null, name),
-      h('td', null, type, cHint),
+      h('td', null, type, cHint, cOnly),
       min.cell,
       max.cell,
       h('td', null, textInput(param, 'description', { 'aria-label': label('Mô tả') })),
@@ -398,7 +410,11 @@ export async function contractEditorView(root, [idParam], ctx) {
         h('div', { class: 'field' }, field('Kiểu trả về', typeSelect(fn.returns.type, {
           withVoid: true, disabled: readOnly,
           onchange: (e) => { fn.returns.type = e.target.value; refreshReturn(); changed(); },
-        })), returnHint),
+        })), returnHint,
+        form.languages.some((l) => l !== 'python') ? textInput(fn.returns, 'c_type', {
+          class: 'mono', placeholder: 'kiểu C (enum)', 'aria-label': 'Kiểu C riêng của giá trị trả về',
+          title: 'Tên kiểu trong code nếu khác kiểu số nguyên chuẩn, ví dụ enum lenh_t',
+        }) : null),
         field('Mô tả giá trị trả về', textInput(fn.returns, 'description'))));
   }
 
@@ -421,6 +437,18 @@ export async function contractEditorView(root, [idParam], ctx) {
           changed();
         },
       }), label)));
+
+  const stubsArea = h('textarea', {
+    class: 'mono', rows: 8, spellcheck: 'false', disabled: readOnly, value: form.stubs,
+    'aria-label': 'Stub cho C/C++',
+    placeholder: '#include "bsw_motor.h"\nvoid bsw_motor_dat(int16_t trai, int16_t phai) { (void)trai; (void)phai; }',
+    oninput: (e) => { form.stubs = e.target.value; changed(); },
+  });
+  const stubsCard = h('section', { class: 'card' },
+    h('h2', null, 'Stub (C/C++)'),
+    h('p', { class: 'muted' }, 'Thân giả cho các hàm code gọi nhưng không thuộc phần được test (Base SW, driver). '
+      + 'UTest biên dịch và liên kết đoạn này với mọi lần nộp C/C++. Để trống nếu không cần.'),
+    stubsArea);
 
   const skeletonCard = isNew ? null : h('section', { class: 'card' },
     h('h2', null, 'Tải file khung code (cho dev)'),
@@ -468,6 +496,7 @@ export async function contractEditorView(root, [idParam], ctx) {
       contract.updated_by_name ? h('div', { class: 'muted small' },
         `Sửa lần cuối: ${contract.updated_by_name} · ${formatDate(contract.updated_at)}`) : null),
     functionList,
+    stubsCard,
     skeletonCard);
 
   drawFunctions();

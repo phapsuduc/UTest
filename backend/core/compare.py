@@ -16,7 +16,7 @@ import struct
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from core.schema import Compare, canonical_type
+from core.schema import Compare, FunctionSpec, canonical_type
 
 _NON_FINITE = {
     "nan": "NaN", "NaN": "NaN",
@@ -67,6 +67,18 @@ def json_safe(value: Any) -> Any:
 def is_float_type(t: str) -> bool:
     """float32/float64 (or an array of them): the only types whose results may be non-finite."""
     return canonical_type(t).removesuffix("[]") in ("float32", "float64")
+
+
+def compare_result(actual: Any, expected: Any, cmp: Compare, function: FunctionSpec) -> bool:
+    """The whole result of a call: the return value, or the object of a function with out
+    parameters, compared key by key with the type of each key."""
+    outputs = function.outputs()
+    if not outputs:
+        return compare_value(actual, expected, cmp, is_float_type(function.returns.type))
+    return (isinstance(actual, dict) and isinstance(expected, dict)
+            and set(actual) == set(expected) == set(outputs)
+            and all(compare_value(actual[k], expected[k], cmp, is_float_type(t))
+                    for k, t in outputs.items()))
 
 
 def compare_value(actual: Any, expected: Any, cmp: Compare, aliases: bool = True) -> bool:

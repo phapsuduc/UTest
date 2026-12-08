@@ -87,7 +87,10 @@ class PythonRunner(Runner):
     # ------------------------------------------------------------------------ run
 
     def run(self, source_code: str, contract: Contract, test_cases: list[TestCase],
-            time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> RunReport:
+            time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+            files: Optional[dict[str, str]] = None) -> RunReport:
+        if files:
+            raise ValueError("Python runner takes one file")   # the API refuses it earlier
         report = RunReport(language="python")
         errors = _name_errors(contract)
         if errors:
@@ -156,7 +159,8 @@ class PythonRunner(Runner):
 
     def measure_coverage(self, source_code: str, contract: Contract, test_cases: list[TestCase],
                          report: RunReport,
-                         time_limit_s: float = DEFAULT_TIME_LIMIT_S) -> CoverageReport:
+                         time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+                         files: Optional[dict[str, str]] = None) -> CoverageReport:
         from runner import python_coverage      # it builds on this module
         return python_coverage.measure(source_code, contract, test_cases, report, time_limit_s)
 

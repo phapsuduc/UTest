@@ -28,6 +28,11 @@ AUDIT_COLUMNS: dict[str, dict[str, str]] = {
     },
     "submissions": {"submitted_by": _USER_REF},
 }
+# Later columns with a default, added to older databases the same way.
+NEW_COLUMNS: dict[str, dict[str, str]] = {
+    "contracts": {"stubs": "TEXT NOT NULL DEFAULT ''"},
+    "submissions": {"extra_files": "TEXT NOT NULL DEFAULT '{}'"},   # JSON {name: text}
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -54,6 +59,7 @@ CREATE TABLE IF NOT EXISTS contracts (
     status             TEXT    NOT NULL,
     languages          TEXT    NOT NULL,   -- JSON
     functions          TEXT    NOT NULL,   -- JSON
+    stubs              TEXT    NOT NULL DEFAULT '',
     approved_by_tester INTEGER NOT NULL DEFAULT 0,
     approved_by_dev    INTEGER NOT NULL DEFAULT 0,
     revision           INTEGER NOT NULL DEFAULT 1,   -- +1 on every write
@@ -99,6 +105,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     filename         TEXT    NOT NULL,
     created_at       TEXT    NOT NULL,
     source_code      TEXT    NOT NULL,
+    extra_files      TEXT    NOT NULL DEFAULT '{}',   -- JSON {name: text}
     report           TEXT    NOT NULL,     -- JSON (RunReport)
     summary          TEXT    NOT NULL,     -- JSON
     submitted_by     INTEGER REFERENCES users(id)
@@ -141,7 +148,7 @@ def _add_revision_columns(conn: sqlite3.Connection) -> None:
 
 def _add_audit_columns(conn: sqlite3.Connection) -> None:
     before_login = "tester_approver_id" not in _columns(conn, "contracts")
-    for table, columns in AUDIT_COLUMNS.items():
+    for table, columns in [*AUDIT_COLUMNS.items(), *NEW_COLUMNS.items()]:
         present = _columns(conn, table)
         for name, definition in columns.items():
             if name not in present:

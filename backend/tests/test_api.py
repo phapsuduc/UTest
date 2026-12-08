@@ -67,10 +67,10 @@ class FakeRunner:
     def generate_skeleton(self, contract):
         return f"# skeleton of {contract.module}\n"
 
-    def run(self, source_code, contract, test_cases, time_limit_s=2.0):
+    def run(self, source_code, contract, test_cases, time_limit_s=2.0, files=None):
         if self.error:
             raise self.error
-        self.calls.append({"source": source_code, "contract": contract,
+        self.calls.append({"source": source_code, "contract": contract, "files": files,
                            "codes": [tc.code for tc in test_cases],
                            "inputs": [tc.inputs for tc in test_cases]})
         return RunReport(language=self.language, **self.report, results=[
@@ -79,7 +79,7 @@ class FakeRunner:
             for tc in test_cases
         ])
 
-    def measure_coverage(self, source_code, contract, test_cases, report, time_limit_s=2.0):
+    def measure_coverage(self, source_code, contract, test_cases, report, time_limit_s=2.0, files=None):
         self.coverage_calls.append({"source": source_code, "module": contract.module,
                                     "cases": [(tc.code, tc.inputs) for tc in test_cases],
                                     "report": report.model_copy(deep=True)})
@@ -446,7 +446,7 @@ def test_submission_runs_and_is_stored(client, runner):
     listed = client.get(f"/api/contracts/{contract_id}/submissions").json()
     assert listed == [submission]
     detail = client.get(f"/api/submissions/{submission['id']}").json()
-    assert detail == {**submission, "source_code": runner.calls[0]["source"]}
+    assert detail == {**submission, "source_code": runner.calls[0]["source"], "extra_files": {}}
 
 
 def test_test_cases_that_no_longer_fit_are_blocked(client, runner):
@@ -951,7 +951,7 @@ def test_report_keeps_what_was_executed(client, runner):
 
 
 def test_snapshot_comes_from_the_api_not_the_runner(client, runner, monkeypatch):
-    def tampering_run(source_code, contract, test_cases, time_limit_s=2.0):
+    def tampering_run(source_code, contract, test_cases, time_limit_s=2.0, files=None):
         results = [Result(code=tc.code, status=Status.PASS, function="khac", inputs=[0])
                    for tc in test_cases]
         for tc in test_cases:
@@ -1436,7 +1436,7 @@ def test_coverage_gets_the_cases_that_ran_as_they_were_sent(client, runner, monk
     lock(client, draft["id"])
     plain_run = runner.run
 
-    def tampering_run(source_code, contract, test_cases, time_limit_s=2.0):
+    def tampering_run(source_code, contract, test_cases, time_limit_s=2.0, files=None):
         report = plain_run(source_code, contract, test_cases, time_limit_s)
         for tc in test_cases:
             tc.inputs.append("changed by the run")
@@ -1626,3 +1626,64 @@ def test_delete_contract_refuses_when_test_cases_were_added(client):
     add_case(client, draft["id"])      # someone else adds a case after the user saw 0
     assert client.delete(url, params={"revision": draft["revision"], "test_cases": 0}).status_code == 409
     assert client.delete(url, params={"revision": draft["revision"], "test_cases": 1}).status_code == 204
+
+
+# ------------------------------------------------------------- files sent with the code
+
+def submit_with(client, contract_id, extras, language="cpp"):
+    return client.post(f"/api/contracts/{contract_id}/submissions",
+                       files=[("file", ("tinh_toan.cpp", b"int x;\n")),
+                              *[("extra_files", (name, body)) for name, body in extras]],
+                       data={"language": language})
+
+
+def test_extra_files_are_run_and_stored(client, runner):
+    contract_id = lock(client, make_contract(client)["id"])["id"]
+    add_case(client, contract_id)
+    response = submit_with(client, contract_id, [("a.h", b"#define A 1\n"),
+                                                 ("Base\\b.h", b"int b;\n"),
+                                                 ("src/Application/tinh_toan.cpp", b"old\n")])
+    assert response.status_code == 200, response.text
+    # paths are kept; the copy of the module file takes the submitted code
+    stored = {"a.h": "#define A 1\n", "Base/b.h": "int b;\n",
+              "src/Application/tinh_toan.cpp": "int x;\n"}
+    assert runner.calls[0]["files"] == stored
+    detail = client.get(f"/api/submissions/{response.json()['id']}").json()
+    assert detail["extra_files"] == stored
+
+
+@pytest.mark.parametrize("extras, language, message", [
+    ([("a.h", b"")], "python", "Python chỉ nộp một file"),
+    ([("a.py", b"")], "cpp", "chỉ nhận .h, .hpp, .cpp"),
+    ([("a.c", b"")], "cpp", "chỉ nhận"),
+    ([("utest_x.h", b"")], "cpp", "trùng tên file UTest dùng"),
+    ([("a/tinh_toan.cpp", b""), ("b/tinh_toan.cpp", b"")], "cpp", "trùng tên file đang test"),
+    ([("utest_x/a.h", b"")], "cpp", "trùng tên file UTest dùng"),
+    ([("../a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("Base/../a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("/etc/a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("C:/x/a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("Base//a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("Base./a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("d/" * 8 + "a.h", b"")], "cpp", "đường dẫn tương đối"),
+    ([("Base/a.h", b""), ("base/A.h", b"")], "cpp", "bị chọn hai lần"),
+    ([("a.h", b""), ("A.h", b"")], "cpp", "bị chọn hai lần"),
+    ([("a b.h", b"")], "cpp", "tên gồm chữ không dấu"),
+])
+def test_extra_files_are_refused(client, runner, extras, language, message):
+    contract_id = lock(client, make_contract(client)["id"])["id"]
+    response = submit_with(client, contract_id, extras, language)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+    assert runner.calls == []
+
+
+def test_stubs_are_part_of_the_agreement(client):
+    created = make_contract(client)
+    contract_id = lock(client, created["id"])["id"]
+    stored = client.get(f"/api/contracts/{contract_id}").json()
+    assert stored["stubs"] == ""
+    draft = client.post(f"/api/contracts/{contract_id}/new-version").json()
+    response = put_contract(client, draft["id"], {**draft, "stubs": "int bsw(void) { return 1; }"})
+    assert response.status_code == 200, response.text
+    assert response.json()["stubs"] == "int bsw(void) { return 1; }"

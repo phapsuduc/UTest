@@ -180,6 +180,9 @@ td .message { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em;
 .params-table td { padding: 6px; border-bottom: 0; }
 .params-table th { padding: 6px; }
 .params-table input, .params-table select { min-width: 70px; }
+.c-extra { display: flex; gap: 4px; margin-top: 4px; }
+.c-extra select { width: auto; flex: 0 0 auto; }
+.c-extra input { flex: 1 1 90px; width: auto; min-width: 90px; }
 
 /* ---------------------------------------------------------------- badges */
 .badge, .status {

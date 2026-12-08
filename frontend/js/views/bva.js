@@ -6,10 +6,10 @@ import {
 import {
   isNumericType, isFloatBase, typeLabel, rangeText, contractRange, parseValue, valueInput, outOfRange,
 } from '../types.js';
-import { codeSeries, requirementList, expectedInput, defaultCompare } from './testcase-common.js';
+import { codeSeries, requirementList, expectedInput, defaultCompare, inputParams, outputsOf } from './testcase-common.js';
 
 export function openBvaDialog({ host, contract, testCases, functionName, onSaved }) {
-  const candidates = contract.functions.filter((f) => f.params.some((p) => isNumericType(p.type)));
+  const candidates = contract.functions.filter((f) => inputParams(f).some((p) => isNumericType(p.type)));
   let dirty = false;
   const known = [...testCases];
 
@@ -42,7 +42,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
   let request = 0;
 
   const currentFunction = () => candidates.find((f) => f.name === functionSelect.value);
-  const currentParam = () => currentFunction().params.find((p) => p.name === paramSelect.value);
+  const currentParam = () => inputParams(currentFunction()).find((p) => p.name === paramSelect.value);
 
   function resetResults() {
     request += 1;
@@ -55,7 +55,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
     replace(footerErrors);
   }
   function drawParams() {
-    const numeric = currentFunction().params.filter((p) => isNumericType(p.type));
+    const numeric = inputParams(currentFunction()).filter((p) => isNumericType(p.type));
     replace(paramSelect, numeric.map((p) => h('option', { value: p.name }, `${p.name} : ${typeLabel(p.type)}`)));
     drawRange();
   }
@@ -89,7 +89,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
       replace(results, alert('info', 'Không có giá trị gợi ý'));
       return;
     }
-    const others = fn.params.map((p) => {
+    const others = inputParams(fn).map((p) => {
       if (p.name === target.name) return null;
       let start;
       if (isNumericType(p.type) && (p.min ?? null) !== null && (p.max ?? null) !== null) {
@@ -107,12 +107,12 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
       const parsed = parseValue(target.type, formatValue(value));
       const inRange = !outOfRange(target, value);
       const exists = known.some((tc) => tc.function === fn.name
-        && formatValue(tc.inputs?.[fn.params.indexOf(target)]) === formatValue(value));
+        && formatValue(tc.inputs?.[inputParams(fn).indexOf(target)]) === formatValue(value));
       const check = h('input', {
         type: 'checkbox', checked: parsed.ok && !exists, disabled: !parsed.ok,
         'aria-label': `Chọn giá trị ${formatValue(value)}`,
       });
-      const expected = expectedInput(fn.returns.type, undefined, {
+      const expected = expectedInput(fn.returns.type, undefined, { outputs: outputsOf(fn),
         label: `Expected cho ${target.name} = ${formatValue(value)}`,
         onchange: () => { dirty = true; },
       });
@@ -143,7 +143,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
       others.some(Boolean) ? h('fieldset', null,
         h('legend', null, 'Giá trị cố định cho các tham số còn lại'),
         h('div', { class: 'grid' }, others.map((widget, i) => widget
-          ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, `${fn.params[i].name} : ${typeLabel(fn.params[i].type)}`), widget.el)
+          ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, `${inputParams(fn)[i].name} : ${typeLabel(inputParams(fn)[i].type)}`), widget.el)
           : null).filter(Boolean))) : null,
       h('p', { class: 'muted small' }, `Công cụ chỉ gợi ý giá trị đầu vào cho "${target.name}". Bạn quyết định kết quả mong đợi của từng dòng.`),
       h('div', { class: 'table-wrap' }, h('table', null,
@@ -158,7 +158,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
       const fixed = others.map((widget, i) => {
         if (!widget) return null;
         const result = widget.read();
-        if (!result.ok) problems.push(`Tham số ${fn.params[i].name}: ${result.error}`);
+        if (!result.ok) problems.push(`Tham số ${inputParams(fn)[i].name}: ${result.error}`);
         return result;
       });
       const codes = new Set(known.map((tc) => tc.code.toLowerCase()));
@@ -184,7 +184,7 @@ export function openBvaDialog({ host, contract, testCases, functionName, onSaved
             steps: '',
             postconditions: '',
             function: fn.name,
-            inputs: fn.params.map((p, i) => (p.name === target.name ? row.parsed.value : fixed[i].value)),
+            inputs: inputParams(fn).map((p, i) => (p.name === target.name ? row.parsed.value : fixed[i].value)),
             expected: expected.value,
             compare: defaultCompare(fn.returns.type),
             needs_review: false,

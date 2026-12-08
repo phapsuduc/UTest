@@ -4,7 +4,7 @@ import {
   h, replace, select, field, alert, busy, toast, modal, confirmDialog, TECHNIQUES, PRIORITIES,
 } from '../ui.js';
 import { valueInput, typeLabel, typeHint } from '../types.js';
-import { codeSeries, requirementList, contractMismatch, expectedInput, defaultCompare } from './testcase-common.js';
+import { codeSeries, requirementList, contractMismatch, expectedInput, defaultCompare, inputParams, outputsOf } from './testcase-common.js';
 import { testCaseChanges } from './changes.js';
 
 /**
@@ -67,11 +67,12 @@ export function openTestCaseForm({ host, contract, testCases, testCase, onSaved,
     }
     // Stored values only belong to the function the case was written for.
     const same = source.function === fn.name;
-    widgets = fn.params.map((p, i) => ({
+    const outputs = outputsOf(fn);
+    widgets = inputParams(fn).map((p, i) => ({
       param: p,
       widget: valueInput(p.type, same ? source.inputs?.[i] : undefined, { range: p, label: `Input ${p.name}` }),
     }));
-    expected = expectedInput(fn.returns.type, same ? source.expected : undefined);
+    expected = expectedInput(fn.returns.type, same ? source.expected : undefined, { outputs });
     const compare = same && source.compare ? source.compare : defaultCompare(fn.returns.type);
     compareMode = select([['exact', 'Bằng chính xác'], ['float', 'Số thực (sai số tuyệt đối)']], compare.mode);
     tolerance = text(String(compare.tolerance ?? 1e-6), { class: 'mono', inputmode: 'decimal' });
@@ -85,7 +86,7 @@ export function openTestCaseForm({ host, contract, testCases, testCase, onSaved,
       field('Sai số tuyệt đối', tolerance, { hint: 'PASS khi |actual − expected| ≤ giá trị này' }), toleranceNote);
     const compareRow = h('div', { class: 'grid' }, field('Cách so sánh', compareMode), toleranceField);
     const refresh = () => {
-      compareRow.hidden = expected.kind.value === 'error' || fn.returns.type === 'void';
+      compareRow.hidden = expected.kind.value === 'error' || (fn.returns.type === 'void' && !outputs.length);
       toleranceField.hidden = compareMode.value !== 'float';
     };
     compareMode.addEventListener('change', refresh);
@@ -94,7 +95,7 @@ export function openTestCaseForm({ host, contract, testCases, testCase, onSaved,
 
     replace(execution,
       h('fieldset', null,
-        h('legend', null, `Input — ${fn.name}(${fn.params.map((p) => `${p.type} ${p.name}`).join(', ')}) → ${fn.returns.type}`),
+        h('legend', null, `Input — ${fn.name}(${fn.params.map((p) => `${p.direction === 'out' ? 'out ' : ''}${p.type} ${p.name}`).join(', ')}) → ${fn.returns.type}`),
         widgets.length
           ? h('div', { class: 'grid' }, widgets.map(({ param, widget }) => h('div', { class: 'field' },
             h('span', { class: 'field-label' }, `${param.name} : ${typeLabel(param.type)}`),
@@ -107,8 +108,9 @@ export function openTestCaseForm({ host, contract, testCases, testCase, onSaved,
         h('div', { class: 'stack' },
           h('div', { class: 'grid' },
             field('Loại', expected.kind),
-            h('div', { class: 'field' }, h('span', { class: 'field-label' }, `Giá trị : ${typeLabel(fn.returns.type)}`), expected.holder,
-              fn.returns.type === 'void' ? null : h('span', { class: 'hint' }, typeHint(fn.returns.type)))),
+            h('div', { class: 'field' }, h('span', { class: 'field-label' }, outputs.length
+              ? `Giá trị trả về và tham số out` : `Giá trị : ${typeLabel(fn.returns.type)}`), expected.holder,
+              fn.returns.type === 'void' || outputs.length ? null : h('span', { class: 'hint' }, typeHint(fn.returns.type)))),
           compareRow)));
   }
   functionSelect.addEventListener('change', drawExecution);
