@@ -59,4 +59,13 @@ nên `Base/` và `Application/` phải để trong `src/`.
   `{"trai": 127, "phai": 255}`.
 - Thử lại xe Bluetooth: nộp `app_dieu_khien.cpp` + thư mục `src/`, có stub 3 hàm `bsw_*`: PASS, đo được
   độ phủ. Test tự động: `backend/tests/test_embedded.py` và các test `extra_files` trong `test_api.py`.
-- Còn mở: X-06 (stub điều khiển được theo từng test case), X-07, X-08 (thông báo lỗi).
+
+## Đã sửa (08/12/2026): X-06 đến X-08
+
+- X-06: không cần sửa tool. Tester viết hàm kịch bản trong stub (đặt giờ giả, lệnh BT giả, chạy
+  `app_chu_ky()` n lần, trả về PWM motor nhận qua tham số out) rồi khai báo nó trong contract.
+  Hướng dẫn: `docs/HUONG_DAN_AI_CODE_NHUNG.md` bước E. Test: `test_a_stateful_void_function_...`.
+- X-07: thiếu header thì kết quả ghi "Compile error: thiếu file types.h"; đầu log có gợi ý nộp
+  kèm hoặc bỏ `#include`.
+- X-08: lệch kiểu thì báo cả hai: "trong code là lenh_t f(char c), contract cần uint32_t f(char c)",
+  kèm gợi ý điền ô "Kiểu C".

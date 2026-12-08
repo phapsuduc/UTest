@@ -128,6 +128,8 @@ def test_without_the_header_the_build_says_which_file_is_missing():
     report = CppRunner("c").run(APP, contract("c"), CASES, 5.0)
     assert not report.compile_ok
     assert "types.h" in report.compile_output
+    assert report.compile_output.startswith("Thiếu file types.h: nộp kèm")
+    assert report.results[0].message == "Compile error: thiếu file types.h"
 
 
 def test_without_stubs_the_base_sw_call_does_not_link():
@@ -141,7 +143,9 @@ def test_a_wrong_enum_type_name_is_a_contract_mismatch():
     ct.functions[1].returns.c_type = "huong_t"
     report = run("c", {}, ct)
     assert not report.contract_ok
-    assert any("lenh_tu_ky_tu" in e for e in report.contract_errors)
+    assert report.contract_errors[0].startswith(
+        "sai chữ ký hàm lenh_tu_ky_tu: trong code là lenh_t lenh_tu_ky_tu(char c), contract cần "
+        "huong_t lenh_tu_ky_tu(char c).")
 
 
 def test_extra_files_are_checked_like_the_code():
@@ -228,3 +232,60 @@ def test_expected_of_a_function_with_out_parameters_is_an_object():
     assert "cần 2 đầu vào" in check_test_case(too_many_inputs, ct)[0][0]
     wrong_type = case("C1", "chia_lenh", ["F"], {"return": 1, "lenh": 1})
     assert "'return'" in check_test_case(wrong_type, ct)[0][0]
+
+
+def test_an_enum_declared_as_a_plain_integer_names_both_types():
+    ct = contract("cpp")
+    ct.functions[1].returns.c_type = ""        # the code returns lenh_t, the contract uint32_t
+    report = run("cpp", {}, ct)
+    assert not report.contract_ok
+    assert report.contract_errors == [
+        "sai chữ ký hàm lenh_tu_ky_tu: trong code là lenh_t lenh_tu_ky_tu(char c), contract cần "
+        'uint32_t lenh_tu_ky_tu(char c). Kiểu enum/typedef thì điền ô "Kiểu C" của contract '
+        "đúng tên kiểu trong code"]
+
+
+# X-06: a stateful void function is tested through a scenario function written in the stubs:
+# it drives the fake base SW (time, Bluetooth bytes), runs the cycles and returns what the
+# motor received. Nothing in UTest is special about it: the stubs are linked with the code.
+SCENARIO_STUBS = r"""#include "bsw_motor.h"
+#include "bsw_bt.h"
+#include "app_dieu_khien.h"
+static const char *g_bt = "";
+static uint32_t g_ms = 0;
+static int16_t g_trai = 0, g_phai = 0;
+void bsw_motor_dat(int16_t trai, int16_t phai) { g_trai = trai; g_phai = phai; }
+bool bsw_bt_doc(char *c) { if (!*g_bt) return false; *c = *g_bt++; return true; }
+uint32_t bsw_thoi_gian_ms(void) { return g_ms; }
+
+void kb_chu_ky(char muc, char lenh, uint8_t so_chu_ky, int16_t *trai, int16_t *phai)
+{
+    static char buf[3];
+    buf[0] = muc; buf[1] = lenh; buf[2] = 0;
+    g_ms = 0; app_init(); g_bt = buf;
+    for (uint8_t i = 0; i < so_chu_ky; i++) { app_chu_ky(); g_ms += 10; }
+    *trai = g_trai; *phai = g_phai;
+}
+"""
+
+
+def test_a_stateful_void_function_is_tested_through_a_scenario_in_the_stubs():
+    files = {path.relative_to(SAMPLE).as_posix(): path.read_text(encoding="utf-8")
+             for path in SAMPLE.rglob("*") if path.is_file()}
+    fn = s.FunctionSpec
+    ct = s.Contract(module="app_dieu_khien", status="locked", languages=["cpp"],
+                    stubs=SCENARIO_STUBS, functions=[
+                        fn(name="kb_chu_ky", returns=s.Returns(type="void"), params=[
+                            param("muc", "char"), param("lenh", "char"),
+                            param("so_chu_ky", "uint8"),
+                            param("trai", "int16", direction="out"),
+                            param("phai", "int16", direction="out")])])
+    cases = [case("TANG_TOC", "kb_chu_ky", ["9", "F", 1], {"trai": 15, "phai": 15}),
+             case("DU_TOC", "kb_chu_ky", ["9", "F", 30], {"trai": 255, "phai": 255}),
+             # no command for 500 ms: the car stops, slowing 15 per cycle
+             case("MAT_TIN_HIEU", "kb_chu_ky", ["9", "F", 60], {"trai": 120, "phai": 120}),
+             case("DA_DUNG", "kb_chu_ky", ["9", "F", 80], {"trai": 0, "phai": 0})]
+    report = CppRunner("cpp").run(files["Application/app_dieu_khien.cpp"], ct, cases, 5.0,
+                                  files=files)
+    assert report.compile_ok and report.contract_ok, report.compile_output
+    assert [r.status.value for r in report.results] == ["PASS"] * 4, report.results

@@ -277,8 +277,14 @@ class CppRunner(Runner):
                        if self._symbol_is(symbol, f.name)]
             exported = [symbol for kind, symbol in matches if kind.isupper()]
             if f.name in conflicts:
-                errors.append(f"sai chữ ký hàm {f.name}; cần: {expected} (xung đột với một "
-                              "khai báo trong code hoặc trong thư viện chuẩn)")
+                found = _found_declaration(output, f.name)
+                if found:
+                    errors.append(f"sai chữ ký hàm {f.name}: trong code là {found}, contract cần "
+                                  f"{expected}. Kiểu enum/typedef thì điền ô \"Kiểu C\" của "
+                                  "contract đúng tên kiểu trong code")
+                else:
+                    errors.append(f"sai chữ ký hàm {f.name}; cần: {expected} (xung đột với một "
+                                  "khai báo trong code hoặc trong thư viện chuẩn)")
             elif f.name in undefined:
                 if exported and self.language == "cpp":
                     errors.append(f"sai chữ ký hàm {f.name}; cần: {expected}; "
@@ -503,6 +509,15 @@ def place_source(module: str, files: dict[str, str],
         if name.rsplit("/", 1)[-1].lower() == (module + ext).lower():
             return name, {other: text for other, text in files.items() if other != name}
     return _source_name(module) + ext, files
+
+
+def _found_declaration(output: str, name: str) -> Optional[str]:
+    """The code's own declaration of `name`: the source line gcc quotes under its note."""
+    for note, code in re.findall(r"note: ((?:old|previous) (?:declaration|definition)[^\n]*)\n"
+                                 r"\s*\d+ \| ([^\n]*)", output):
+        if re.search(rf"\b{re.escape(name)}\b", note):
+            return re.split(r"[{;]", code)[0].strip() or None
+    return None
 
 
 def _in_base(name: str) -> bool:

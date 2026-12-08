@@ -79,7 +79,7 @@ Ví dụ đầy đủ nằm trong `samples/xe_bluetooth/`.
 
 ```cpp
 #include <stdint.h>
-uint32_t g_ms = 0;                       // thời gian giả (cố định, test case chưa đổi được)
+uint32_t g_ms = 0;                       // thời gian giả; muốn đổi theo test case thì xem bước E
 extern "C" void bsw_motor_dat(int16_t trai, int16_t phai) { (void)trai; (void)phai; }
 extern "C" uint32_t bsw_thoi_gian_ms(void) { return g_ms; }
 ```
@@ -97,6 +97,31 @@ Header có `extern "C"` thì định nghĩa trong stub cũng viết `extern "C"`
 Nếu hàm có giá trị trả về, thêm khóa `"return"` vào đối tượng đó. Hàm `void` thì không có khóa `"return"`.
 
 **Bước D: chạy.** Bấm chạy. Nếu một test báo `BLOCKED` với "Invalid test input", kiểm tra lại kiểu và khoảng giá trị của tham số.
+
+**Bước E: hàm `void` có trạng thái (ví dụ `app_chu_ky()`).** Test case không gọi thẳng hàm này, vì nó không nhận gì và không trả gì. Người kiểm thử viết thêm trong stub một hàm kịch bản: hàm này đặt giờ giả và lệnh Bluetooth giả, gọi `app_init()` rồi `app_chu_ky()` n lần, và trả về giá trị motor nhận được qua tham số out. Sau đó khai báo hàm kịch bản trong hợp đồng như một hàm bình thường. Dev không viết hàm này, vì nó đã có sẵn trong stub.
+
+```cpp
+#include "bsw_motor.h"
+#include "bsw_bt.h"
+#include "app_dieu_khien.h"
+static const char *g_bt = "";
+static uint32_t g_ms = 0;
+static int16_t g_trai = 0, g_phai = 0;
+void bsw_motor_dat(int16_t trai, int16_t phai) { g_trai = trai; g_phai = phai; }   // ghi lại lần gọi
+bool bsw_bt_doc(char *c) { if (!*g_bt) return false; *c = *g_bt++; return true; }
+uint32_t bsw_thoi_gian_ms(void) { return g_ms; }
+
+void kb_chu_ky(char muc, char lenh, uint8_t so_chu_ky, int16_t *trai, int16_t *phai)
+{
+    static char buf[3];
+    buf[0] = muc; buf[1] = lenh; buf[2] = 0;
+    g_ms = 0; app_init(); g_bt = buf;
+    for (uint8_t i = 0; i < so_chu_ky; i++) { app_chu_ky(); g_ms += 10; }
+    *trai = g_trai; *phai = g_phai;
+}
+```
+
+Hợp đồng: `kb_chu_ky(muc: char, lenh: char, so_chu_ky: uint8, trai: int16 out, phai: int16 out)`. Ví dụ test case `["9", "F", 60]` có expected `{"trai": 120, "phai": 120}`: sau 500 ms không có lệnh mới, xe tự giảm tốc mỗi chu kỳ 15.
 
 ## 6. Lưu ý
 

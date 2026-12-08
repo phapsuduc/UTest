@@ -1,6 +1,7 @@
 """Runner interface. Each language runner implements this; the API only talks to `get_runner()`."""
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from typing import Any, Optional
 
@@ -27,6 +28,14 @@ def contract_mismatch(report: RunReport, errors: list[str], cases: list[TestCase
 def compile_error(report: RunReport, output: str, cases: list[TestCase],
                   message: str = "Compile error") -> RunReport:
     """The code could not be built or loaded. `compile_ok` means exactly that."""
+    missing = [name for name in dict.fromkeys(re.findall(
+        r"fatal error: ([^:\n]+): No such file or directory", output))
+        if not name.rsplit("/", 1)[-1].startswith("utest_")]    # UTest's own files cannot be sent
+    if missing:
+        names = ", ".join(missing)
+        message = f"{message}: thiếu file {names}"
+        output = (f"Thiếu file {names}: nộp kèm (ô \"File kèm\" hoặc \"Chọn thư mục\") "
+                  f"hoặc bỏ #include đó.\n{output}")
     report.compile_ok = False
     report.compile_output = clean_text(output)
     report.results = [result(c, Status.BLOCKED, message=clean_text(message)) for c in cases]
